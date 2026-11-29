@@ -32,3 +32,12 @@ bool IsSufficientlyVisible(const RECT& desired, const std::vector<RECT>& workAre
 // or there are no work areas yet (the topology is mid-change; moving it then
 // would mean inventing a position).
 std::optional<POINT> RescueOrigin(const RECT& current, const std::vector<RECT>& workAreas);
+
+// At startup, once the renderer knows the window's real `size`: the origin a
+// window restored to `saved` belongs at, or nullopt when it is already at
+// `current`. The window is created with a stand-in size, so the check is made
+// again from the saved position rather than from wherever the stand-in landed
+// (#88): a saved position that is usable stays, and one that is not is moved
+// so the real panel -- not the stand-in -- fits the work area.
+std::optional<POINT> StartupOrigin(POINT saved, SIZE size, POINT current,
+                                   const std::vector<RECT>& workAreas);

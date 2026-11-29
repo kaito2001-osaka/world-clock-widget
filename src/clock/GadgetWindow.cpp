@@ -96,20 +96,22 @@ bool GadgetWindow::Create(HINSTANCE hInst) {
     DWORD style   = WS_POPUP;
     DWORD exStyle = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
 
-    // The real size arrives with the first UpdateLayeredWindow; this is only
-    // the seed the placement check reasons about.
+    // The real size is only known once the renderer has laid out the panel,
+    // which needs the window. Until then this seed stands in for it.
     const int kSeedW = 240, kSeedH = 200;
-    int x = state_.hasPosition ? state_.windowX : 1200;
-    int y = state_.hasPosition ? state_.windowY : 80;
+    const POINT saved{ state_.hasPosition ? state_.windowX : 1200,
+                       state_.hasPosition ? state_.windowY : 80 };
 
     // A saved position can be off-screen now: a monitor was unplugged, the
     // laptop left its dock, the resolution shrank. This window has no taskbar
     // button and no Alt-Tab entry, so off-screen means unrecoverable -- pull it
-    // back onto a monitor that exists.
-    RECT placed = ClampToVisibleArea(RECT{ x, y, x + kSeedW, y + kSeedH },
+    // back onto a monitor that exists. This first pass only makes sure the
+    // window is created on a real monitor, so the renderer lays it out at that
+    // monitor's DPI; FitToRealSize then places the real panel.
+    RECT placed = ClampToVisibleArea(RECT{ saved.x, saved.y, saved.x + kSeedW, saved.y + kSeedH },
                                      MonitorWorkAreas());
-    x = placed.left;
-    y = placed.top;
+    const int x = placed.left;
+    const int y = placed.top;
 
     hwnd_ = CreateWindowExW(exStyle, kClassName, L"World Clock",
                             style, x, y, kSeedW, kSeedH,
@@ -125,7 +127,11 @@ bool GadgetWindow::Create(HINSTANCE hInst) {
     // defaults say "no autostart", so applying them would unregister it.
     if (loaded.status == ConfigLoadStatus::Ok)
         ApplyStartupRegistry(config_.launchAtStartup);
+    FitToRealSize(saved);
     RenderNow();   // build the layered surface before first show
+    // Moving onto a monitor with another DPI sends WM_DPICHANGED, which
+    // lays the panel out again at a new size; fit that size too. Otherwise a no-op.
+    FitToRealSize(saved);
 
     ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
     StartTimer();
@@ -294,12 +300,11 @@ void GadgetWindow::SaveCurrentPosition() {
     SaveState(state_);
 }
 
-// Pulls the window back onto a monitor that exists, using its real size (the
-// startup clamp only had the seed size).
+// Pulls the window back onto a monitor that exists, using its real size.
 //
 // The new position is deliberately not saved. state.json holds where the user
 // last put the window, and only a drag (WM_EXITSIZEMOVE) writes it -- the
-// startup clamp and WM_DPICHANGED moves do not either. Topology changes are
+// startup placement and WM_DPICHANGED moves do not either. Topology changes are
 // often transient (a DisplayPort monitor powering off, a remote desktop
 // session, undocking for the day), and saving here would replace that position
 // with the fallback, so the window would not come back to the external monitor
@@ -309,6 +314,19 @@ void GadgetWindow::RescueFromOffscreen() {
     RECT rc;
     if (!GetWindowRect(hwnd_, &rc)) return;
     const std::optional<POINT> to = RescueOrigin(rc, MonitorWorkAreas());
+    if (!to) return;
+    SetWindowPos(hwnd_, nullptr, to->x, to->y, 0, 0,
+                 SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
+// Create's clamp reasoned about the seed size, so a panel larger than the seed
+// could be left mostly off-screen (#88). Re-check from the saved position with
+// the size the renderer laid out. Like RescueFromOffscreen, this does not save.
+void GadgetWindow::FitToRealSize(POINT saved) {
+    RECT rc;
+    if (!GetWindowRect(hwnd_, &rc)) return;
+    const std::optional<POINT> to = StartupOrigin(saved, renderer_.DesiredClientSize(),
+                                                  POINT{ rc.left, rc.top }, MonitorWorkAreas());
     if (!to) return;
     SetWindowPos(hwnd_, nullptr, to->x, to->y, 0, 0,
                  SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);

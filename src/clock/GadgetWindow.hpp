@@ -36,6 +36,7 @@ private:
     void RenderNow();
     void SaveCurrentPosition();
     void RescueFromOffscreen();   // after a monitor change; does not save
+    void FitToRealSize(POINT saved);   // at startup, before the first show; does not save
     void StartTimer();
     void ArmTimer();   // one-shot aimed at the next display boundary
     void Tick();       // redraw if the displayed instant moved, then re-arm; no-op while hidden

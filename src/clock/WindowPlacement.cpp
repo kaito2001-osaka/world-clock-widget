@@ -68,3 +68,11 @@ std::optional<POINT> RescueOrigin(const RECT& current, const std::vector<RECT>& 
     if (placed.left == current.left && placed.top == current.top) return std::nullopt;
     return POINT{ placed.left, placed.top };
 }
+
+std::optional<POINT> StartupOrigin(POINT saved, SIZE size, POINT current,
+                                   const std::vector<RECT>& workAreas) {
+    const RECT placed = ClampToVisibleArea(
+        RECT{ saved.x, saved.y, saved.x + size.cx, saved.y + size.cy }, workAreas);
+    if (placed.left == current.x && placed.top == current.y) return std::nullopt;
+    return POINT{ placed.left, placed.top };
+}
