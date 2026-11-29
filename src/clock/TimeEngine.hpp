@@ -6,6 +6,7 @@
 // not used: MSVC builds it from the ICU data in icu.dll, which Windows has left
 // at tz 2022g, so zones whose rules changed since were an hour off (#49).
 #pragma once
+#include <cstddef>
 #include <string>
 #include <chrono>
 
@@ -72,6 +73,10 @@ OffsetSpan OffsetInYear(const TzYearRule& rule, int year, std::chrono::sys_secon
 // Compute the local fields for an IANA tz id at the given UTC instant.
 LocalTimeFields ComputeLocal(const std::string& ianaTz,
                              std::chrono::system_clock::time_point utc);
+
+// How many Windows zones the process-wide cache holds; for tests that check
+// unknown ids never add to it.
+std::size_t CachedZoneCount();
 
 struct _TIME_DYNAMIC_ZONE_INFORMATION;   // DYNAMIC_TIME_ZONE_INFORMATION
 

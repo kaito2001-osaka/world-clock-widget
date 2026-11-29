@@ -12,11 +12,16 @@
 using namespace std::chrono;
 
 namespace {
-// Cache the zone each IANA name resolves to (null for none). Entries are never
-// removed, so the pointers ZoneClock keeps stay valid; only the rules for a
-// year are fetched again, so a new year's dynamic DST is picked up.
+// Cache each Windows zone looked up (null for one this Windows lacks). Entries
+// are never removed, so the pointers ZoneClock keeps stay valid; only the rules
+// for a year are fetched again, so a new year's dynamic DST is picked up.
+//
+// The key is the Windows id from WindowsZoneMap, never the name config.json
+// gave: an unknown name is not cached at all, so the cache is bounded by that
+// fixed table however many names reloads bring (#84), and aliases share one
+// entry.
 std::mutex g_mtx;
-std::unordered_map<std::string, std::unique_ptr<DYNAMIC_TIME_ZONE_INFORMATION>> g_zones;
+std::unordered_map<std::wstring, std::unique_ptr<DYNAMIC_TIME_ZONE_INFORMATION>> g_zones;
 
 std::unique_ptr<DYNAMIC_TIME_ZONE_INFORMATION> FindWindowsZone(const wchar_t* keyName) {
     for (DWORD i = 0;; ++i) {
@@ -27,12 +32,15 @@ std::unique_ptr<DYNAMIC_TIME_ZONE_INFORMATION> FindWindowsZone(const wchar_t* ke
 }
 
 const DYNAMIC_TIME_ZONE_INFORMATION* ResolveZone(const std::string& name) {
-    std::lock_guard<std::mutex> lk(g_mtx);
-    if (auto it = g_zones.find(name); it != g_zones.end()) return it->second.get();
-    // An IANA name with no Windows zone, or one this Windows does not have.
+    // An IANA name with no Windows zone. The table is static, so this needs
+    // neither the lock nor an allocation.
     const wchar_t* id = WindowsZoneId(name);
-    auto& slot = g_zones[name];
-    slot = id ? FindWindowsZone(id) : nullptr;
+    if (!id) return nullptr;
+    std::lock_guard<std::mutex> lk(g_mtx);
+    if (auto it = g_zones.find(id); it != g_zones.end()) return it->second.get();
+    // Null when this Windows does not have the zone.
+    auto& slot = g_zones[id];
+    slot = FindWindowsZone(id);
     return slot.get();
 }
 
@@ -150,6 +158,11 @@ OffsetSpan OffsetInYear(const TzYearRule& rule, int y, sys_seconds utc) {
 LocalTimeFields ComputeLocal(const std::string& ianaTz,
                              system_clock::time_point utc) {
     return ZoneClock{ ianaTz }.At(utc);
+}
+
+std::size_t CachedZoneCount() {
+    std::lock_guard<std::mutex> lk(g_mtx);
+    return g_zones.size();
 }
 
 ZoneClock::ZoneClock(const std::string& ianaTz) : zone_(ResolveZone(ianaTz)) {}
