@@ -177,3 +177,119 @@ TEST(placement_rescues_a_window_at_the_saved_coordinate_bound) {
     CHECK(IsSufficientlyVisible(out, kOneMonitor));
     CHECK(Same(out, R(1920 - 240, 0, 1920, 200)));
 }
+
+// --- StartupOrigin: re-checking the start position with the real size (#88) ---
+
+namespace {
+
+// The work area from #88's report: 1920x1080 at DPI 144, taskbar at the bottom.
+const std::vector<RECT> kReported = { R(0, 0, 1920, 1032) };
+
+// Where Create's seed-size clamp leaves a window restored to `saved`.
+POINT SeedOrigin(POINT saved, const std::vector<RECT>& areas) {
+    RECT r = ClampToVisibleArea(Window(saved.x, saved.y), areas);
+    return POINT{ r.left, r.top };
+}
+
+bool InsideWorkArea(POINT at, SIZE size, const RECT& wa) {
+    return at.x >= wa.left && at.y >= wa.top &&
+           at.x + size.cx <= wa.right && at.y + size.cy <= wa.bottom;
+}
+
+} // namespace
+
+TEST(startup_fits_a_wide_panel_saved_on_an_unplugged_right_monitor) {
+    // #88's first two cases: the seed lands at x=1680, leaving only 240px of
+    // the real panel on screen.
+    const POINT saved{ 2200, 300 };
+    const POINT seeded = SeedOrigin(saved, kReported);
+    CHECK_EQ(seeded.x, 1680L);
+
+    const SIZE analog{ 749, 281 };
+    std::optional<POINT> to = StartupOrigin(saved, analog, seeded, kReported);
+    CHECK(to.has_value());
+    CHECK_EQ(to->x, 1171L);
+    CHECK_EQ(to->y, 300L);
+    CHECK(InsideWorkArea(*to, analog, kReported.front()));
+
+    const SIZE digital{ 861, 193 };
+    to = StartupOrigin(saved, digital, seeded, kReported);
+    CHECK(to.has_value());
+    CHECK_EQ(to->x, 1059L);
+    CHECK_EQ(to->y, 300L);
+    CHECK(InsideWorkArea(*to, digital, kReported.front()));
+}
+
+TEST(startup_fits_a_tall_panel_saved_on_an_unplugged_lower_monitor) {
+    // #88's third case: a vertical layout taller than the seed by 829px.
+    const POINT saved{ 600, 1200 };
+    const POINT seeded = SeedOrigin(saved, kReported);
+    CHECK_EQ(seeded.y, 832L);
+
+    const SIZE vertical{ 211, 1029 };
+    std::optional<POINT> to = StartupOrigin(saved, vertical, seeded, kReported);
+    CHECK(to.has_value());
+    CHECK_EQ(to->x, 600L);
+    CHECK_EQ(to->y, 3L);
+    CHECK(InsideWorkArea(*to, vertical, kReported.front()));
+}
+
+TEST(startup_leaves_a_usable_saved_position_alone) {
+    // Hanging off the right edge on purpose, with 100px still on screen: the
+    // user put it there, so neither the seed nor the real size moves it.
+    const POINT saved{ 1820, 500 };
+    const POINT seeded = SeedOrigin(saved, kReported);
+    CHECK_EQ(seeded.x, saved.x);
+    CHECK(!StartupOrigin(saved, SIZE{ 749, 281 }, seeded, kReported).has_value());
+}
+
+TEST(startup_leaves_a_panel_that_already_fits_alone) {
+    const POINT saved{ 400, 300 };
+    CHECK(!StartupOrigin(saved, SIZE{ 749, 281 }, saved, kReported).has_value());
+}
+
+TEST(startup_returns_to_a_saved_position_the_real_panel_can_use) {
+    // Saved hanging off the left edge: the seed would show nothing there and
+    // was moved, but the real panel still shows 49px, so it goes back.
+    const POINT saved{ -700, 300 };
+    const POINT seeded = SeedOrigin(saved, kReported);
+    CHECK_EQ(seeded.x, 0L);
+    std::optional<POINT> to = StartupOrigin(saved, SIZE{ 749, 281 }, seeded, kReported);
+    CHECK(to.has_value());
+    CHECK_EQ(to->x, -700L);
+    CHECK_EQ(to->y, 300L);
+}
+
+TEST(startup_pins_a_panel_larger_than_the_work_area_to_its_origin) {
+    const POINT saved{ 5000, 5000 };
+    const SIZE huge{ 2000, 1100 };
+    std::optional<POINT> to = StartupOrigin(saved, huge, SeedOrigin(saved, kReported), kReported);
+    CHECK(to.has_value());
+    CHECK_EQ(to->x, 0L);
+    CHECK_EQ(to->y, 0L);
+}
+
+TEST(startup_with_no_monitors_stays_put) {
+    // Create's clamp left the window at the saved position; nothing to fit.
+    const POINT saved{ -5000, -5000 };
+    CHECK(!StartupOrigin(saved, SIZE{ 749, 281 }, saved, {}).has_value());
+}
+
+TEST(startup_stays_put_when_the_monitors_vanish_after_create) {
+    // Create's clamp saw a monitor and moved the window off the saved
+    // position; by the time the real size is known the list is empty. Going
+    // back to `saved` would put it off-screen again.
+    const POINT saved{ 2200, 300 };
+    const POINT seeded = SeedOrigin(saved, kReported);
+    CHECK(seeded.x != saved.x);
+    CHECK(!StartupOrigin(saved, SIZE{ 749, 281 }, seeded, {}).has_value());
+}
+
+TEST(startup_is_stable_once_fitted) {
+    // The second check after the first frame must not move it again.
+    const POINT saved{ 2200, 300 };
+    const SIZE analog{ 749, 281 };
+    std::optional<POINT> to = StartupOrigin(saved, analog, SeedOrigin(saved, kReported), kReported);
+    CHECK(to.has_value());
+    CHECK(!StartupOrigin(saved, analog, *to, kReported).has_value());
+}
