@@ -558,6 +558,42 @@ TEST(zone_clock_rejects_unknown_zones) {
     }
 }
 
+// #84: every distinct unknown id a config reload brought used to stay cached,
+// key and all, for the life of the process.
+TEST(zone_cache_does_not_grow_with_unknown_ids) {
+    auto t = Utc(2026, 6, 12, 0, 0, 0);
+    const std::size_t before = CachedZoneCount();
+    for (int i = 0; i < 64; ++i) {
+        const std::string id = "Invalid/" + std::to_string(i) + "/" + std::string(4096, 'x');
+        ZoneClock clock{ id };
+        CHECK_EQ(clock.At(t).valid, false);
+        CHECK_EQ(ComputeLocal(id, t).valid, false);
+    }
+    for (const char* id : { "", "asia/tokyo", "Tokyo Standard Time", "Not/AZone" }) {
+        CHECK_EQ(ComputeLocal(id, t).valid, false);
+    }
+    CHECK_EQ(CachedZoneCount(), before);
+
+    // A valid id still resolves after them.
+    ExpectLocal("Asia/Tokyo", t, 2026, 6, 12, 9, 0);
+}
+
+TEST(zone_cache_holds_one_entry_per_windows_zone) {
+    auto t = Utc(2026, 1, 15, 0, 0, 0);
+    // Counts are compared across each step, since earlier tests may already
+    // have cached these zones.
+    ExpectLocal("Asia/Kolkata", t, 2026, 1, 15, 5, 30);
+    const std::size_t afterFirst = CachedZoneCount();
+    ExpectLocal("Asia/Calcutta", t, 2026, 1, 15, 5, 30);   // alias, same zone
+    ExpectLocal("Asia/Kolkata", t, 2026, 1, 15, 5, 30);    // repeated
+    CHECK_EQ(CachedZoneCount(), afterFirst);
+
+    // The cache can never outgrow the table's set of Windows zones.
+    std::set<std::wstring> windowsIds;
+    for (const WindowsZoneEntry& e : AllWindowsZones()) windowsIds.insert(e.windows);
+    CHECK(CachedZoneCount() <= windowsIds.size());
+}
+
 TEST(zone_clock_matches_windows_for_every_zone) {
     // One IANA name per Windows zone, over three years -- wide enough to cross
     // every transition, two new years and the dynamic-DST years in between.
