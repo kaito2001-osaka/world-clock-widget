@@ -71,6 +71,10 @@ std::optional<POINT> RescueOrigin(const RECT& current, const std::vector<RECT>& 
 
 std::optional<POINT> StartupOrigin(POINT saved, SIZE size, POINT current,
                                    const std::vector<RECT>& workAreas) {
+    // Mid-change the list can come back empty, and the clamp would then hand
+    // back `saved` itself -- possibly the off-screen position Create's clamp
+    // just moved away from. Stay put, as RescueOrigin does.
+    if (workAreas.empty()) return std::nullopt;
     const RECT placed = ClampToVisibleArea(
         RECT{ saved.x, saved.y, saved.x + size.cx, saved.y + size.cy }, workAreas);
     if (placed.left == current.x && placed.top == current.y) return std::nullopt;

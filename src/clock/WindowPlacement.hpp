@@ -38,6 +38,7 @@ std::optional<POINT> RescueOrigin(const RECT& current, const std::vector<RECT>& 
 // `current`. The window is created with a stand-in size, so the check is made
 // again from the saved position rather than from wherever the stand-in landed
 // (#88): a saved position that is usable stays, and one that is not is moved
-// so the real panel -- not the stand-in -- fits the work area.
+// so the real panel -- not the stand-in -- fits the work area. With no work
+// areas it is nullopt, so the window never goes back to an unchecked position.
 std::optional<POINT> StartupOrigin(POINT saved, SIZE size, POINT current,
                                    const std::vector<RECT>& workAreas);

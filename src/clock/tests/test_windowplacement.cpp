@@ -275,6 +275,16 @@ TEST(startup_with_no_monitors_stays_put) {
     CHECK(!StartupOrigin(saved, SIZE{ 749, 281 }, saved, {}).has_value());
 }
 
+TEST(startup_stays_put_when_the_monitors_vanish_after_create) {
+    // Create's clamp saw a monitor and moved the window off the saved
+    // position; by the time the real size is known the list is empty. Going
+    // back to `saved` would put it off-screen again.
+    const POINT saved{ 2200, 300 };
+    const POINT seeded = SeedOrigin(saved, kReported);
+    CHECK(seeded.x != saved.x);
+    CHECK(!StartupOrigin(saved, SIZE{ 749, 281 }, seeded, {}).has_value());
+}
+
 TEST(startup_is_stable_once_fitted) {
     // The second check after the first frame must not move it again.
     const POINT saved{ 2200, 300 };
