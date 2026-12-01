@@ -50,9 +50,12 @@ constexpr UINT kReleaseGraphicsDelayMs = 60'000;
 // the one armed to fire at `deadline`. KillTimer does not take back a WM_TIMER
 // already posted, so after an unlock and a quick re-lock the previous hidden
 // interval's message can still arrive; it comes early for the new deadline
-// and must not release anything. `kReleaseSlackMs` absorbs the tick count's
-// coarse resolution, so the real timer is never mistaken for a stale one.
-constexpr ULONGLONG kReleaseSlackMs = 1'000;
+// and must not release anything. `kReleaseSlackMs` only absorbs the tick
+// count's ~16 ms resolution, so a stale message is never taken as due more
+// than a few ticks early. Should the real timer still read as early, nothing
+// is lost: the timer is left armed and, being periodic, fires again one delay
+// later.
+constexpr ULONGLONG kReleaseSlackMs = 50;
 bool ReleaseTimerDue(ULONGLONG now, ULONGLONG deadline);
 
 // What the gadget does when visibility flips.

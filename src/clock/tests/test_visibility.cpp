@@ -224,4 +224,12 @@ TEST(visibility_stale_release_timer_from_earlier_hide_is_ignored) {
     const ULONGLONG deadline = relock + kReleaseGraphicsDelayMs;
     CHECK(!ReleaseTimerDue(relock + 10, deadline));
     CHECK(!ReleaseTimerDue(deadline - kReleaseSlackMs - 1, deadline));
+    // A stale message held up behind a busy UI thread until just short of the
+    // new deadline is still early.
+    CHECK(!ReleaseTimerDue(deadline - 500, deadline));
+}
+
+TEST(visibility_release_slack_covers_only_tick_resolution) {
+    CHECK(kReleaseSlackMs >= 16);    // one GetTickCount64 step
+    CHECK(kReleaseSlackMs <= 100);   // never a noticeable early release
 }
