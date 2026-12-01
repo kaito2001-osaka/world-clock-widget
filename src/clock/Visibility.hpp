@@ -46,6 +46,15 @@ bool IsVisible(const Visibility& v);
 // everything down and building it again.
 constexpr UINT kReleaseGraphicsDelayMs = 60'000;
 
+// Whether a release-timer WM_TIMER that arrives at `now` (GetTickCount64) is
+// the one armed to fire at `deadline`. KillTimer does not take back a WM_TIMER
+// already posted, so after an unlock and a quick re-lock the previous hidden
+// interval's message can still arrive; it comes early for the new deadline
+// and must not release anything. `kReleaseSlackMs` absorbs the tick count's
+// coarse resolution, so the real timer is never mistaken for a stale one.
+constexpr ULONGLONG kReleaseSlackMs = 1'000;
+bool ReleaseTimerDue(ULONGLONG now, ULONGLONG deadline);
+
 // What the gadget does when visibility flips.
 struct VisibilityActions {
     bool stopTick      = false;   // nobody sees the frames

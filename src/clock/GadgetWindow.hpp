@@ -85,6 +85,9 @@ private:
     Visibility   visibility_;
     HPOWERNOTIFY displayNotify_ = nullptr;
     bool         sessionNotify_ = false;
+    // When the armed release timer is due (GetTickCount64), so a WM_TIMER
+    // left over from an earlier hidden interval can be told apart.
+    ULONGLONG    releaseDeadline_ = 0;
 
     // A failed load never replaces what is on screen. It is retried a few
     // times (the file may be mid-write or briefly locked), then reported once

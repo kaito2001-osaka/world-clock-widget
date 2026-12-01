@@ -21,6 +21,10 @@ VisibilityActions ActionsFor(VisibilityTransition t) {
     return a;
 }
 
+bool ReleaseTimerDue(ULONGLONG now, ULONGLONG deadline) {
+    return now + kReleaseSlackMs >= deadline;
+}
+
 bool ShouldRenderOnDpiChange(const Visibility& v) {
     return IsVisible(v);
 }

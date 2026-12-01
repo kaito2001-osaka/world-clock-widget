@@ -179,10 +179,18 @@ LRESULT GadgetWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
                 return 0;
             }
             if (wParam == GRAPHICS_RELEASE_TIMER_ID) {
+                // Showing the window cancels the countdown, but a WM_TIMER
+                // already posted survives KillTimer. Ignore one that is no
+                // longer wanted (visible again) or that belongs to an earlier
+                // hidden interval (early for this one's deadline); the timer
+                // now armed stays armed and fires on time.
+                if (IsVisible(visibility_)) {
+                    KillTimer(hwnd, GRAPHICS_RELEASE_TIMER_ID);
+                    return 0;
+                }
+                if (!ReleaseTimerDue(GetTickCount64(), releaseDeadline_)) return 0;
                 KillTimer(hwnd, GRAPHICS_RELEASE_TIMER_ID);   // one-shot
-                // Showing the window cancels the countdown, so this is only a
-                // guard against a WM_TIMER already queued when it did.
-                if (!IsVisible(visibility_)) renderer_.ReleaseGraphics();
+                renderer_.ReleaseGraphics();
                 return 0;
             }
             if (wParam != TIMER_ID) break;
@@ -402,8 +410,10 @@ void GadgetWindow::UnregisterVisibilityNotifications() {
 void GadgetWindow::OnVisibilityEvent(VisibilityEvent e) {
     const VisibilityActions a = ActionsFor(ApplyVisibilityEvent(visibility_, e));
     if (a.stopTick) KillTimer(hwnd_, TIMER_ID);
-    if (a.armRelease)
+    if (a.armRelease) {
+        releaseDeadline_ = GetTickCount64() + kReleaseGraphicsDelayMs;
         SetTimer(hwnd_, GRAPHICS_RELEASE_TIMER_ID, kReleaseGraphicsDelayMs, nullptr);
+    }
     if (a.cancelRelease) KillTimer(hwnd_, GRAPHICS_RELEASE_TIMER_ID);
     if (a.redrawNow) {
         // Draw before anything else can be seen, then re-aim: the last

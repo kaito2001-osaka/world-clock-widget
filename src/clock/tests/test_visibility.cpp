@@ -200,3 +200,28 @@ TEST(visibility_release_delay_outlasts_a_brief_lock) {
     CHECK(kReleaseGraphicsDelayMs >= 10'000);
     CHECK(kReleaseGraphicsDelayMs <= USER_TIMER_MAXIMUM);
 }
+
+TEST(visibility_release_timer_fires_at_its_deadline) {
+    const ULONGLONG deadline = 500'000;
+    CHECK(ReleaseTimerDue(deadline, deadline));
+    CHECK(ReleaseTimerDue(deadline + 30'000, deadline));   // delivered late
+}
+
+TEST(visibility_release_timer_tolerates_tick_resolution) {
+    // GetTickCount64 advances in ~16 ms steps, so the real timer can read
+    // slightly before its deadline.
+    const ULONGLONG deadline = 500'000;
+    CHECK(ReleaseTimerDue(deadline - 16, deadline));
+    CHECK(ReleaseTimerDue(deadline - kReleaseSlackMs, deadline));
+}
+
+TEST(visibility_stale_release_timer_from_earlier_hide_is_ignored) {
+    // Locked at t=0 (due at 60 s), unlocked at 59.99 s with the WM_TIMER
+    // already posted, locked again at 60 s: the new deadline is 120 s, and the
+    // old message handled at 60.01 s must not release anything.
+    const ULONGLONG firstLock = 1'000'000;
+    const ULONGLONG relock = firstLock + kReleaseGraphicsDelayMs;
+    const ULONGLONG deadline = relock + kReleaseGraphicsDelayMs;
+    CHECK(!ReleaseTimerDue(relock + 10, deadline));
+    CHECK(!ReleaseTimerDue(deadline - kReleaseSlackMs - 1, deadline));
+}
