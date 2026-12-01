@@ -53,6 +53,13 @@ public:
     // Resizes the layered surface (and window) to DesiredClientSize().
     void Render(std::chrono::system_clock::time_point now);
 
+    // Drop everything Render can rebuild on its own: the device, the surface,
+    // the brushes and the cached analog faces. For long stretches nobody can
+    // see the panel (#85). The fonts and the layout stay, since they cost
+    // DirectWrite measuring rather than memory; the next Render creates a new
+    // device and redraws the whole panel.
+    void ReleaseGraphics() { ReleaseDevice(); }
+
 #ifdef WORLDCLOCK_BENCH
     // Instrumentation for WorldClockBench only; the product exe is compiled
     // without it, so neither its code nor this class's layout changes.
@@ -73,6 +80,8 @@ public:
     void BenchForceFullRedraw() { fullRedraw_ = true; }
     // While set, every text format creation fails, as on out of memory.
     void BenchFailTextFormats(bool fail) { benchFailTextFormats_ = fail; }
+    // Whether a device exists, so a check can tell that nothing rebuilt it.
+    bool BenchHasDevice() const { return rt_ != nullptr; }
 #endif
 
 private:

@@ -39,6 +39,40 @@ enum class VisibilityTransition {
 
 bool IsVisible(const Visibility& v);
 
+// How long the gadget stays hidden before it releases the graphics it can
+// rebuild: the device, the surface and the cached analog faces (#85). Rebuilding
+// costs a few tens of milliseconds, so the delay is not about that cost; it
+// keeps a quick lock-unlock or a display that blanks for a moment from tearing
+// everything down and building it again.
+constexpr UINT kReleaseGraphicsDelayMs = 60'000;
+
+// Whether a release-timer WM_TIMER that arrives at `now` (GetTickCount64) is
+// the one armed to fire at `deadline`. KillTimer does not take back a WM_TIMER
+// already posted, so after an unlock and a quick re-lock the previous hidden
+// interval's message can still arrive; it comes early for the new deadline
+// and must not release anything. `kReleaseSlackMs` only absorbs the tick
+// count's ~16 ms resolution, so a stale message is never taken as due more
+// than a few ticks early. Should the real timer still read as early, nothing
+// is lost: the timer is left armed and, being periodic, fires again one delay
+// later.
+constexpr ULONGLONG kReleaseSlackMs = 50;
+bool ReleaseTimerDue(ULONGLONG now, ULONGLONG deadline);
+
+// What the gadget does when visibility flips.
+struct VisibilityActions {
+    bool stopTick      = false;   // nobody sees the frames
+    bool armRelease    = false;   // start the countdown to releasing the graphics
+    bool cancelRelease = false;   // visible again before the countdown ran out
+    bool redrawNow     = false;   // the last frame is from when it was hidden
+};
+
+VisibilityActions ActionsFor(VisibilityTransition t);
+
+// A DPI change only re-lays out the panel while hidden; drawing it then would
+// rebuild graphics that were released, for frames nobody sees. Becoming
+// visible redraws at the new DPI anyway.
+bool ShouldRenderOnDpiChange(const Visibility& v);
+
 // Folds `e` into `v` and reports whether visibility flipped. A repeated
 // notification, or one that changes a cause while another still hides the
 // window, is None.

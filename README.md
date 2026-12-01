@@ -260,6 +260,16 @@ format creation fail for each golden configuration, then reloads the config and 
 Both must report the failure, the next frame must match the previous one byte for byte, and the
 config must apply once creation works again. It needs no goldens.
 
+**Release check** — while the gadget stays hidden (locked, display off, disconnected) for a
+minute, it releases the device, the surface and the cached faces. `run_bench.cmd --check-release`
+releases them for each golden configuration, changes the config and the DPI meanwhile (neither may
+rebuild the device), resumes days later, and compares the rebuilt frame and the next incremental
+one byte for byte with a renderer that never released anything. It also repeats the release 20
+times, fails if handles grow, and prints the rebuild time. It needs no goldens.
+`run_bench.cmd --measure-release analog` (or `digital`) measures what one release frees in a fresh
+process; a run of renderers in one process leaves the heap too uneven to see it. Run it a few
+times and take the median.
+
 **Resident footprint** — start the gadget, leave it for 5 minutes, then take 3 samples one minute
 apart and compare the medians.
 

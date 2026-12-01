@@ -5,6 +5,8 @@
 //   WorldClockBench --check-golden [--golden-dir DIR]
 //   WorldClockBench --check-incremental [--golden-dir DIR]
 //   WorldClockBench --check-format-failure
+//   WorldClockBench --check-release
+//   WorldClockBench --measure-release digital|analog
 //
 // The gadget draws at 1 Hz, so its process CPU time over a few minutes is
 // noise. This drives the real Renderer against a hidden layered window with
@@ -21,6 +23,7 @@
 // and compares the two after each frame. On a mismatch it writes both frames,
 // in the golden format, to the golden directory.
 #include <windows.h>
+#include <psapi.h>
 
 #include <atomic>
 #include <chrono>
@@ -573,13 +576,193 @@ int RunFormatFailureCheck(HWND hwnd) {
     return failures ? 1 : 0;
 }
 
+// ---- releasing the graphics while hidden (#85) --------------------------------
+
+SIZE_T PrivateBytes() {
+    PROCESS_MEMORY_COUNTERS_EX pmc{};
+    pmc.cb = sizeof(pmc);
+    if (!K32GetProcessMemoryInfo(GetCurrentProcess(),
+                                 reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&pmc), sizeof(pmc)))
+        return 0;
+    return pmc.PrivateUsage;
+}
+
+struct HandleCounts {
+    DWORD gdi = 0, user = 0, kernel = 0;
+    // A count may drop as the system trims a cache; only growth is a leak.
+    bool GrewFrom(const HandleCounts& o) const {
+        return gdi > o.gdi || user > o.user || kernel > o.kernel;
+    }
+};
+
+HandleCounts CurrentHandles() {
+    HandleCounts h;
+    h.gdi  = GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS);
+    h.user = GetGuiResources(GetCurrentProcess(), GR_USEROBJECTS);
+    GetProcessHandleCount(GetCurrentProcess(), &h.kernel);
+    return h;
+}
+
+// Null when the frames match byte for byte, else what differs.
+const char* CompareFrames(Renderer& got, Renderer& want) {
+    if (!FrameComplete(got.BenchLastFrame()) || !FrameComplete(want.BenchLastFrame()))
+        return "frame returned early";
+    const SIZE a = got.BenchSurface(), b = want.BenchSurface();
+    if (a.cx != b.cx || a.cy != b.cy) return "surface size differs";
+    const uint8_t* pa = static_cast<const uint8_t*>(got.BenchPixels());
+    const uint8_t* pb = static_cast<const uint8_t*>(want.BenchPixels());
+    if (!pa || !pb) return "frame could not be read";
+    const size_t bytes = (size_t)a.cx * 4 * (size_t)a.cy;
+    return CompareBuffers(pa, pb, bytes).differingBytes ? "pixels differ" : nullptr;
+}
+
+// Releases the graphics as a long-hidden gadget does, changes the config and
+// the DPI while they are gone, and resumes days later across a date change.
+// Nothing may rebuild the device before the next Render, and the frames after
+// it -- the rebuilt full one and the incremental one after it -- must match a
+// renderer that never released anything. Repeated release cycles must not leak
+// handles. Prints what the rebuild costs; --measure-release has the memory.
+int RunReleaseCheck(HWND hwnd) {
+    constexpr int kCycles = 20;
+    LARGE_INTEGER freq;
+    QueryPerformanceFrequency(&freq);
+
+    int failures = 0, passed = 0;
+    std::vector<double> rebuildMs[2];   // by mode: digital, analog
+    for (const Case& c : GoldenCases()) {
+        const std::string name = GoldenName(c);
+        Renderer r;
+        if (!Setup(r, hwnd, c)) {
+            std::printf("FAIL  %s: renderer init failed\n", name.c_str());
+            ++failures;
+            continue;
+        }
+        system_clock::time_point now = kStart;
+        for (int i = 0; i < kWarmupFrames; ++i, now += seconds{ 1 }) r.Render(now);
+
+        r.ReleaseGraphics();
+
+        Case other = c;
+        other.size = c.size == SizeClass::Large ? SizeClass::Small : SizeClass::Large;
+        const UINT otherDpi = c.dpi == 96 ? 144 : 96;
+
+        const char* error = nullptr;
+        if (r.BenchHasDevice()) error = "device survived the release";
+        else if (!r.SetConfig(MakeConfig(other)))   error = "SetConfig failed while released";
+        else if (!r.OnDpiChanged(otherDpi))         error = "OnDpiChanged failed while released";
+        else if (r.BenchHasDevice())                error = "a change while released rebuilt the device";
+
+        Renderer ref;
+        Case refCase = other;
+        refCase.dpi = otherDpi;
+        if (!error && !Setup(ref, hwnd, refCase)) error = "reference renderer init failed";
+
+        // Three days on, so every city's date line is new as well.
+        const system_clock::time_point resume = kStart + days{ 3 } + hours{ 1 };
+        if (!error) {
+            LARGE_INTEGER t0, t1;
+            QueryPerformanceCounter(&t0);
+            r.Render(resume);
+            QueryPerformanceCounter(&t1);
+            const int m = c.mode == DisplayMode::Analog ? 1 : 0;
+            rebuildMs[m].push_back((double)(t1.QuadPart - t0.QuadPart) * 1000.0 / (double)freq.QuadPart);
+
+            ref.BenchForceFullRedraw();
+            ref.Render(resume);
+            error = CompareFrames(r, ref);
+        }
+        if (!error) {
+            r.Render(resume + seconds{ 1 });   // an incremental frame on the rebuilt surface
+            ref.BenchForceFullRedraw();
+            ref.Render(resume + seconds{ 1 });
+            if (const char* e = CompareFrames(r, ref)) error = e;
+        }
+        if (!error) {
+            const HandleCounts start = CurrentHandles();
+            system_clock::time_point t = resume + seconds{ 2 };
+            for (int i = 0; i < kCycles && !error; ++i, t += seconds{ 1 }) {
+                r.ReleaseGraphics();
+                r.Render(t);
+                if (!FrameComplete(r.BenchLastFrame())) error = "a rebuilt frame returned early";
+            }
+            const HandleCounts end = CurrentHandles();
+            if (!error && end.GrewFrom(start)) {
+                std::printf("      %s: GDI %lu -> %lu, USER %lu -> %lu, kernel %lu -> %lu\n",
+                            name.c_str(), start.gdi, end.gdi, start.user, end.user,
+                            start.kernel, end.kernel);
+                error = "handles grew over the release cycles";
+            }
+        }
+
+        if (error) {
+            std::printf("FAIL  %s: %s\n", name.c_str(), error);
+            ++failures;
+        } else {
+            ++passed;
+        }
+        ref.Shutdown();
+        r.Shutdown();
+    }
+
+    for (int m = 0; m < 2; ++m) {
+        if (rebuildMs[m].empty()) continue;
+        std::printf("%-7s rebuild + first frame: median %5.1f ms, max %5.1f ms\n",
+                    m ? "analog" : "digital",
+                    Percentile(rebuildMs[m], 0.5), Percentile(rebuildMs[m], 1.0));
+    }
+    std::printf("%d of %zu configuration(s) rebuild the same frames after a release, "
+                "with no handle growth over %d cycles\n",
+                passed, GoldenCases().size(), kCycles);
+    if (failures) std::printf("%d FAILED\n", failures);
+    return failures ? 1 : 0;
+}
+
+// What one release frees, in a process that has drawn nothing else: a run of
+// renderers in one process leaves the heap in a state that swamps the change.
+// The config is #85's probe: horizontal, large, seconds on, 4 cities, DPI 192.
+// Run it a few times and take the median.
+int RunReleaseMeasure(HWND hwnd, DisplayMode mode) {
+    const Case c{ mode, LayoutDir::Horizontal, true, SizeClass::Large, 192, 4, 24 };
+    Renderer r;
+    if (!Setup(r, hwnd, c)) {
+        std::printf("renderer init failed\n");
+        return 1;
+    }
+    system_clock::time_point now = kStart;
+    for (int i = 0; i < kWarmupFrames; ++i, now += seconds{ 1 }) r.Render(now);
+
+    const SIZE_T drawn = PrivateBytes();
+    r.ReleaseGraphics();
+    const SIZE_T released = PrivateBytes();
+
+    LARGE_INTEGER freq, t0, t1;
+    QueryPerformanceFrequency(&freq);
+    QueryPerformanceCounter(&t0);
+    r.Render(now);
+    QueryPerformanceCounter(&t1);
+    const SIZE_T rebuilt = PrivateBytes();
+    const bool ok = FrameComplete(r.BenchLastFrame());
+
+    const SIZE sz = r.BenchSurface();
+    std::printf("%s %ldx%ld: private %.0f KiB drawn, %.0f KiB released (-%.0f KiB), "
+                "%.0f KiB rebuilt; rebuild + first frame %.1f ms%s\n",
+                ModeName(mode), sz.cx, sz.cy, (double)drawn / 1024.0, (double)released / 1024.0,
+                ((double)drawn - (double)released) / 1024.0, (double)rebuilt / 1024.0,
+                (double)(t1.QuadPart - t0.QuadPart) * 1000.0 / (double)freq.QuadPart,
+                ok ? "" : "  FRAME RETURNED EARLY");
+    r.Shutdown();
+    return ok ? 0 : 1;
+}
+
 int Usage() {
     std::fprintf(stderr,
         "usage: WorldClockBench [--frames N]\n"
         "       WorldClockBench --write-golden [--golden-dir DIR]\n"
         "       WorldClockBench --check-golden [--golden-dir DIR]\n"
         "       WorldClockBench --check-incremental [--golden-dir DIR]\n"
-        "       WorldClockBench --check-format-failure\n");
+        "       WorldClockBench --check-format-failure\n"
+        "       WorldClockBench --check-release\n"
+        "       WorldClockBench --measure-release digital|analog\n");
     return 2;
 }
 
@@ -588,9 +771,11 @@ int Usage() {
 int wmain(int argc, wchar_t** argv) {
     int frames = 100;
     enum class Mode {
-        Timing, WriteGolden, CheckGolden, CheckIncremental, CheckFormatFailure
+        Timing, WriteGolden, CheckGolden, CheckIncremental, CheckFormatFailure, CheckRelease,
+        MeasureRelease
     } mode = Mode::Timing;
     std::filesystem::path goldenDir = L"golden";
+    DisplayMode measureMode = DisplayMode::Digital;
 
     for (int i = 1; i < argc; ++i) {
         const std::wstring a = argv[i];
@@ -607,6 +792,13 @@ int wmain(int argc, wchar_t** argv) {
             mode = Mode::CheckIncremental;
         } else if (a == L"--check-format-failure") {
             mode = Mode::CheckFormatFailure;
+        } else if (a == L"--check-release") {
+            mode = Mode::CheckRelease;
+        } else if (a == L"--measure-release" && i + 1 < argc) {
+            mode = Mode::MeasureRelease;
+            const std::wstring m = argv[++i];
+            if (m == L"analog")       measureMode = DisplayMode::Analog;
+            else if (m != L"digital") return Usage();
         } else {
             return Usage();
         }
@@ -629,6 +821,8 @@ int wmain(int argc, wchar_t** argv) {
         case Mode::CheckGolden: rc = RunGoldens(hwnd, goldenDir, false); break;
         case Mode::CheckIncremental: rc = RunIncrementalCheck(hwnd, goldenDir); break;
         case Mode::CheckFormatFailure: rc = RunFormatFailureCheck(hwnd); break;
+        case Mode::CheckRelease: rc = RunReleaseCheck(hwnd); break;
+        case Mode::MeasureRelease: rc = RunReleaseMeasure(hwnd, measureMode); break;
     }
 
     DestroyWindow(hwnd);

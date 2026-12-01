@@ -17,6 +17,7 @@ constexpr UINT     WM_APP_RELOAD = WM_APP + 1;
 constexpr UINT_PTR TIMER_ID      = 1;
 constexpr UINT_PTR RELOAD_RETRY_TIMER_ID = 2;
 constexpr UINT_PTR DISPLAY_SETTLE_TIMER_ID = 3;
+constexpr UINT_PTR GRAPHICS_RELEASE_TIMER_ID = 4;
 
 // WM_DISPLAYCHANGE can arrive before the monitor topology has finished
 // changing, and one undock sends several notifications. Re-check once, this
@@ -177,6 +178,21 @@ LRESULT GadgetWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
                 RescueFromOffscreen();
                 return 0;
             }
+            if (wParam == GRAPHICS_RELEASE_TIMER_ID) {
+                // Showing the window cancels the countdown, but a WM_TIMER
+                // already posted survives KillTimer. Ignore one that is no
+                // longer wanted (visible again) or that belongs to an earlier
+                // hidden interval (early for this one's deadline); the timer
+                // now armed stays armed and fires on time.
+                if (IsVisible(visibility_)) {
+                    KillTimer(hwnd, GRAPHICS_RELEASE_TIMER_ID);
+                    return 0;
+                }
+                if (!ReleaseTimerDue(GetTickCount64(), releaseDeadline_)) return 0;
+                KillTimer(hwnd, GRAPHICS_RELEASE_TIMER_ID);   // one-shot
+                renderer_.ReleaseGraphics();
+                return 0;
+            }
             if (wParam != TIMER_ID) break;
             Tick();
             return 0;
@@ -261,7 +277,10 @@ LRESULT GadgetWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
             if (const RECT* suggested = reinterpret_cast<const RECT*>(lParam))
                 SetWindowPos(hwnd, nullptr, suggested->left, suggested->top,
                              0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
-            RenderNow();
+            // While hidden, drawing would rebuild graphics that may have been
+            // released (#85). Showing the window draws at the new DPI.
+            if (ShouldRenderOnDpiChange(visibility_)) RenderNow();
+            else                                      lastShown_.reset();
             return 0;
         }
 
@@ -269,6 +288,7 @@ LRESULT GadgetWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
             KillTimer(hwnd, TIMER_ID);
             KillTimer(hwnd, RELOAD_RETRY_TIMER_ID);
             KillTimer(hwnd, DISPLAY_SETTLE_TIMER_ID);
+            KillTimer(hwnd, GRAPHICS_RELEASE_TIMER_ID);
             UnregisterVisibilityNotifications();
             PostQuitMessage(0);
             return 0;
@@ -382,19 +402,24 @@ void GadgetWindow::UnregisterVisibilityNotifications() {
     }
 }
 
+// While hidden for long, the graphics the renderer can rebuild are released
+// as well (#85); the layered window keeps showing its own copy of the last
+// frame, so nothing on screen depends on them. If rebuilding fails on the way
+// back, Render returns early and the next tick tries again, as after a lost
+// device.
 void GadgetWindow::OnVisibilityEvent(VisibilityEvent e) {
-    switch (ApplyVisibilityEvent(visibility_, e)) {
-        case VisibilityTransition::Hidden:
-            KillTimer(hwnd_, TIMER_ID);
-            break;
-        case VisibilityTransition::Shown:
-            // Draw before anything else can be seen, then re-aim: the last
-            // frame on the layered window is from when it was hidden.
-            lastShown_.reset();
-            Tick();
-            break;
-        case VisibilityTransition::None:
-            break;
+    const VisibilityActions a = ActionsFor(ApplyVisibilityEvent(visibility_, e));
+    if (a.stopTick) KillTimer(hwnd_, TIMER_ID);
+    if (a.armRelease) {
+        releaseDeadline_ = GetTickCount64() + kReleaseGraphicsDelayMs;
+        SetTimer(hwnd_, GRAPHICS_RELEASE_TIMER_ID, kReleaseGraphicsDelayMs, nullptr);
+    }
+    if (a.cancelRelease) KillTimer(hwnd_, GRAPHICS_RELEASE_TIMER_ID);
+    if (a.redrawNow) {
+        // Draw before anything else can be seen, then re-aim: the last
+        // frame on the layered window is from when it was hidden.
+        lastShown_.reset();
+        Tick();
     }
 }
 
