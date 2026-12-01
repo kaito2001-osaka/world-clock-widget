@@ -39,6 +39,28 @@ enum class VisibilityTransition {
 
 bool IsVisible(const Visibility& v);
 
+// How long the gadget stays hidden before it releases the graphics it can
+// rebuild: the device, the surface and the cached analog faces (#85). Rebuilding
+// costs a few tens of milliseconds, so the delay is not about that cost; it
+// keeps a quick lock-unlock or a display that blanks for a moment from tearing
+// everything down and building it again.
+constexpr UINT kReleaseGraphicsDelayMs = 60'000;
+
+// What the gadget does when visibility flips.
+struct VisibilityActions {
+    bool stopTick      = false;   // nobody sees the frames
+    bool armRelease    = false;   // start the countdown to releasing the graphics
+    bool cancelRelease = false;   // visible again before the countdown ran out
+    bool redrawNow     = false;   // the last frame is from when it was hidden
+};
+
+VisibilityActions ActionsFor(VisibilityTransition t);
+
+// A DPI change only re-lays out the panel while hidden; drawing it then would
+// rebuild graphics that were released, for frames nobody sees. Becoming
+// visible redraws at the new DPI anyway.
+bool ShouldRenderOnDpiChange(const Visibility& v);
+
 // Folds `e` into `v` and reports whether visibility flipped. A repeated
 // notification, or one that changes a cause while another still hides the
 // window, is None.
