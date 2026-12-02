@@ -331,3 +331,68 @@ TEST(panellayout_bitmap_limit_keeps_at_least_one_pixel) {
     CHECK_EQ(empty.cx, 1L);
     CHECK_EQ(empty.cy, 1L);
 }
+
+// ---- SteadyFramesDrawNoGeometry (#89) ---------------------------------------
+
+namespace {
+
+CityGeometry Geo(RECT dirty, bool avoids) {
+    CityGeometry g;
+    g.dirty = dirty;
+    g.dirtyAvoidsCorners = avoids;
+    return g;
+}
+
+} // namespace
+
+TEST(steady_frames_no_geometry_digital_clear_of_corners) {
+    const std::vector<CityGeometry> g = { Geo({ 14, 30, 80, 70 }, true),
+                                          Geo({ 14, 90, 80, 130 }, true) };
+    CHECK(SteadyFramesDrawNoGeometry(false, g));
+}
+
+TEST(steady_frames_no_geometry_never_in_analog) {
+    // The hands are lines, drawn every frame, even with every rect clear.
+    const std::vector<CityGeometry> g = { Geo({ 14, 14, 94, 94 }, true) };
+    CHECK(!SteadyFramesDrawNoGeometry(true, g));
+    CHECK(!SteadyFramesDrawNoGeometry(true, {}));
+}
+
+TEST(steady_frames_no_geometry_one_rect_over_a_corner) {
+    // That city's steady frame repaints the rounded background.
+    const std::vector<CityGeometry> g = { Geo({ 14, 30, 80, 70 }, true),
+                                          Geo({ 0, 90, 80, 130 }, false),
+                                          Geo({ 14, 150, 80, 190 }, true) };
+    CHECK(!SteadyFramesDrawNoGeometry(false, g));
+}
+
+TEST(steady_frames_no_geometry_skips_empty_rects) {
+    // An empty rect is skipped by the steady frame, so it draws nothing
+    // wherever it lies.
+    const std::vector<CityGeometry> g = { Geo({ 14, 30, 80, 70 }, true),
+                                          Geo({ 0, 0, 0, 40 }, false),     // no width
+                                          Geo({ 0, 5, 40, 5 }, false) };   // no height
+    CHECK(SteadyFramesDrawNoGeometry(false, g));
+}
+
+TEST(steady_frames_no_geometry_no_cities) {
+    // Nothing is repainted between full redraws at all.
+    CHECK(SteadyFramesDrawNoGeometry(false, {}));
+}
+
+TEST(steady_frames_no_geometry_from_real_layouts) {
+    // Ordinary digital panels qualify in either direction and at every scale.
+    for (bool horizontal : { false, true })
+        for (float s : { 0.8f, 1.0f, 1.5f, 2.6f })
+            CHECK(SteadyFramesDrawNoGeometry(
+                false, ComputePanelLayout(MakeInput({ false, horizontal, true, 4, s }))));
+
+    // With no padding the first clock line runs to the panel's edge, which the
+    // rounded corners cut into, so that panel does not.
+    PanelLayoutInput in = MakeInput({ false, false, false, 1, 1.f });
+    in.pad = 0.f;
+    in.panel = { (LONG)std::ceil(in.maxW), (LONG)std::ceil(in.blockH[0]) };
+    const std::vector<CityGeometry> g = ComputePanelLayout(in);
+    CHECK(!g[0].dirtyAvoidsCorners);
+    CHECK(!SteadyFramesDrawNoGeometry(false, g));
+}

@@ -68,6 +68,16 @@ std::vector<CityGeometry> ComputePanelLayout(const PanelLayoutInput& in);
 // presents. Empty (all zero) when there are no cities.
 RECT DirtyUnion(const std::vector<CityGeometry>& cities);
 
+// Whether a steady-state frame draws only clears and text, never anti-aliased
+// geometry. True in digital mode when every non-empty dirty rect misses the
+// rounded corners (an empty one is skipped, so it draws nothing). WARP keeps
+// the memory it took for the full redraw's rounded background until it next
+// draws geometry, so in this case it can be trimmed after each full redraw and
+// is not needed again until the next one. Analog hands are lines, and a dirty
+// rect over a corner repaints the rounded background, so either would only
+// take it back on the next frame (#89).
+bool SteadyFramesDrawNoGeometry(bool analog, const std::vector<CityGeometry>& cities);
+
 // How far ink reaches past a text layout's box on each side, as DirectWrite's
 // GetOverhangMetrics reports it (positive = outside the box).
 struct InkOverhang {

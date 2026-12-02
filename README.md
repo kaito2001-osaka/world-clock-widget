@@ -270,6 +270,14 @@ times, fails if handles grow, and prints the rebuild time. It needs no goldens.
 process; a run of renderers in one process leaves the heap too uneven to see it. Run it a few
 times and take the median.
 
+**Trim after a full redraw** — in digital mode, when no city's steady frame repaints a rounded
+corner, the gadget trims WARP after each full redraw: the memory the rounded background took is
+idle until the next one. `run_bench.cmd --measure-trim digital` (or `analog`, where nothing is
+trimmed) prints private bytes after the start and after a later full redraw, and the full redraw's
+time with and without the trim; add `--skip-trim` for the same run without it. Run each a few times
+and compare the medians. The bench carries the gadget's manifest, since under the default heap the
+memory WARP frees stays committed and neither this nor `--measure-release` would see it.
+
 **Resident footprint** — start the gadget, leave it for 5 minutes, then take 3 samples one minute
 apart and compare the medians.
 

@@ -87,6 +87,14 @@ RECT DirtyUnion(const std::vector<CityGeometry>& cities) {
     return u;
 }
 
+bool SteadyFramesDrawNoGeometry(bool analog, const std::vector<CityGeometry>& cities) {
+    if (analog) return false;
+    return std::all_of(cities.begin(), cities.end(), [](const CityGeometry& g) {
+        const bool empty = g.dirty.right <= g.dirty.left || g.dirty.bottom <= g.dirty.top;
+        return empty || g.dirtyAvoidsCorners;
+    });
+}
+
 bool InkReaches(const RECT& dirty, float x, float y, float w, float h, const InkOverhang& o) {
     // One pixel of anti-aliasing beyond the ink on every side.
     const float l = x - o.left - 1.f;

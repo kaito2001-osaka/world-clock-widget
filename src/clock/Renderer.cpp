@@ -285,6 +285,7 @@ void Renderer::RecomputeLayout() {
     if (n == 0) {
         desired_.cx = (LONG)std::ceil(Sc(120.f) + 2 * pad);
         desired_.cy = (LONG)std::ceil(Sc(40.f) + 2 * pad);
+        trimAfterFull_ = SteadyFramesDrawNoGeometry(cfg_.displayMode == DisplayMode::Analog, geom_);
         return;
     }
 
@@ -325,6 +326,7 @@ void Renderer::RecomputeLayout() {
     }
     geom_ = ComputePanelLayout(in);
     dirtyUnion_ = DirtyUnion(geom_);
+    trimAfterFull_ = SteadyFramesDrawNoGeometry(in.analog, geom_);
 }
 
 // Build the text layouts that outlive a frame. The label never changes between
@@ -409,6 +411,8 @@ bool Renderer::CreateDevice() {
         ReleaseDevice();
         return false;
     }
+    // Only for Trim(), so a device without IDXGIDevice3 still draws.
+    if (FAILED(d3d.As(&dxgi_))) dxgi_.Reset();
     rt_->SetDpi(96.f, 96.f);   // DPI scaling applied manually via Sc()
     rt_->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE); // ClearType needs opaque bg
 
@@ -428,6 +432,7 @@ void Renderer::ReleaseDevice() {
     target_.Reset();
     gdi_.Reset();
     rt_.Reset();
+    dxgi_.Reset();
     surface_ = { 0, 0 };
 }
 
@@ -613,6 +618,19 @@ void Renderer::Render(system_clock::time_point now) {
         // The device is gone; the next frame creates a new one.
         if (hr == D2DERR_RECREATE_TARGET || endHr == D2DERR_RECREATE_TARGET) ReleaseDevice();
         return;
+    }
+
+    // The rounded background just took WARP about half a megabyte for
+    // anti-aliased geometry, which it keeps until it is asked to let go. When
+    // the steady frames will not draw geometry, nothing needs it before the
+    // next full redraw, which takes it again (#89). Trim only drops what is
+    // idle, so the pixels are the same either way; it takes about 0.1 ms.
+    if (full && trimAfterFull_ && dxgi_) {
+#ifdef WORLDCLOCK_BENCH
+        if (!benchSkipTrim_) { dxgi_->Trim(); ++benchTrims_; }
+#else
+        dxgi_->Trim();
+#endif
     }
     BENCH_STAMP(5);
 }

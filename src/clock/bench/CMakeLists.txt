@@ -6,6 +6,10 @@ add_executable(WorldClockBench
     bench_main.cpp
     BenchStats.cpp
     ../Renderer.cpp
+    # The gadget's manifest, for its segment heap: under the default heap,
+    # memory WARP frees stays committed, so --measure-trim and
+    # --measure-release would not see what the gadget gets back (#89).
+    ../WorldClockGadget.manifest
 )
 
 target_compile_definitions(WorldClockBench PRIVATE WORLDCLOCK_BENCH)
