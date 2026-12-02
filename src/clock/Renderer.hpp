@@ -25,6 +25,7 @@
 #include <windows.h>
 #include <d2d1_1.h>
 #include <dwrite.h>
+#include <dxgi1_3.h>
 #include <wrl/client.h>
 #include <chrono>
 #include <string>
@@ -82,10 +83,17 @@ public:
     void BenchFailTextFormats(bool fail) { benchFailTextFormats_ = fail; }
     // Whether a device exists, so a check can tell that nothing rebuilt it.
     bool BenchHasDevice() const { return rt_ != nullptr; }
+    // While set, full redraws skip the WARP trim, as before #89, so a
+    // measurement can compare the two.
+    void BenchSkipTrim(bool skip) { benchSkipTrim_ = skip; }
+    // Trims done since the renderer was created.
+    int BenchTrims() const { return benchTrims_; }
 #endif
 
 private:
 #ifdef WORLDCLOCK_BENCH
+    bool benchSkipTrim_ = false;
+    int  benchTrims_ = 0;
     bool benchFailTextFormats_ = false;
     BenchStamps bench_{};
     std::vector<unsigned char> benchPixels_;
@@ -97,6 +105,9 @@ private:
     Microsoft::WRL::ComPtr<ID2D1DeviceContext> rt_;
     Microsoft::WRL::ComPtr<ID2D1GdiInteropRenderTarget> gdi_;
     Microsoft::WRL::ComPtr<ID2D1Bitmap1>       target_;   // GDI-compatible, per-size
+    // The same WARP device, kept only to Trim() it (#89). Null if the device
+    // does not offer it; the panel then draws the same, just without trimming.
+    Microsoft::WRL::ComPtr<IDXGIDevice3>       dxgi_;
 
     Microsoft::WRL::ComPtr<IDWriteTextFormat> fmtLabel_;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> fmtTime_;
@@ -152,6 +163,10 @@ private:
     // the dirty rects: nothing valid is in the bitmap yet, or something outside
     // the dirty rects (layout, a date line) has changed.
     bool         fullRedraw_ = true;
+    // Trim WARP after each full redraw: the steady frames of this layout draw
+    // no anti-aliased geometry (SteadyFramesDrawNoGeometry), so the memory the
+    // rounded background took is idle until the next full redraw.
+    bool         trimAfterFull_ = false;
     float        maxW_ = 0.f;              // widest block, for vertical layout
     std::wstring dateFormatW_;             // UTF-16 date pattern, converted once
 

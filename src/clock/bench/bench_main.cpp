@@ -7,6 +7,7 @@
 //   WorldClockBench --check-format-failure
 //   WorldClockBench --check-release
 //   WorldClockBench --measure-release digital|analog
+//   WorldClockBench --measure-trim digital|analog [--skip-trim]
 //
 // The gadget draws at 1 Hz, so its process CPU time over a few minutes is
 // noise. This drives the real Renderer against a hidden layered window with
@@ -754,6 +755,61 @@ int RunReleaseMeasure(HWND hwnd, DisplayMode mode) {
     return ok ? 0 : 1;
 }
 
+// ---- trimming WARP after a full redraw (#89) -----------------------------------
+
+// Private bytes 300 frames after the start, and 300 frames after a later full
+// redraw (a date change, a reload), with the trim or, with `skipTrim`, as
+// before #89. Compare the two in fresh processes, a few runs each: within one
+// process each full redraw adds heap of its own that swamps the trim. #89's
+// probe config for digital (vertical, medium, DPI 96), and its analog one
+// (horizontal, large, DPI 144), where nothing is trimmed. Then the full
+// redraw's time with and without the trim, alternating.
+int RunTrimMeasure(HWND hwnd, DisplayMode mode, bool skipTrim) {
+    const Case c = mode == DisplayMode::Analog
+        ? Case{ mode, LayoutDir::Horizontal, true, SizeClass::Large, 144, 4, 24 }
+        : Case{ mode, LayoutDir::Vertical, true, SizeClass::Medium, 96, 4, 24 };
+    Renderer r;
+    if (!Setup(r, hwnd, c)) {
+        std::printf("renderer init failed\n");
+        return 1;
+    }
+    r.BenchSkipTrim(skipTrim);
+    system_clock::time_point now = kStart;
+    for (int i = 0; i < 300; ++i, now += seconds{ 1 }) r.Render(now);
+    const SIZE_T before = PrivateBytes();
+
+    r.BenchForceFullRedraw();
+    for (int i = 0; i < 300; ++i, now += seconds{ 1 }) r.Render(now);
+    const SIZE_T after = PrivateBytes();
+    const int trims = r.BenchTrims();
+    bool ok = FrameComplete(r.BenchLastFrame());
+
+    LARGE_INTEGER freq;
+    QueryPerformanceFrequency(&freq);
+    std::vector<double> fullMs[2];   // without, with the trim
+    for (int i = 0; i < 100; ++i, now += seconds{ 1 }) {
+        const int t = i % 2;
+        r.BenchSkipTrim(t == 0);
+        r.BenchForceFullRedraw();
+        LARGE_INTEGER t0, t1;
+        QueryPerformanceCounter(&t0);
+        r.Render(now);
+        QueryPerformanceCounter(&t1);
+        if (!FrameComplete(r.BenchLastFrame())) ok = false;
+        fullMs[t].push_back((double)(t1.QuadPart - t0.QuadPart) * 1000.0 / (double)freq.QuadPart);
+    }
+
+    const SIZE sz = r.BenchSurface();
+    std::printf("%s %ldx%ld%s: private %.0f KiB after start, %.0f KiB after a full redraw, "
+                "%d trim(s); full redraw median %.3f ms without, %.3f ms with%s\n",
+                ModeName(mode), sz.cx, sz.cy, skipTrim ? " --skip-trim" : "",
+                (double)before / 1024.0, (double)after / 1024.0, trims,
+                Percentile(fullMs[0], 0.5), Percentile(fullMs[1], 0.5),
+                ok ? "" : "  FRAME RETURNED EARLY");
+    r.Shutdown();
+    return ok ? 0 : 1;
+}
+
 int Usage() {
     std::fprintf(stderr,
         "usage: WorldClockBench [--frames N]\n"
@@ -762,7 +818,8 @@ int Usage() {
         "       WorldClockBench --check-incremental [--golden-dir DIR]\n"
         "       WorldClockBench --check-format-failure\n"
         "       WorldClockBench --check-release\n"
-        "       WorldClockBench --measure-release digital|analog\n");
+        "       WorldClockBench --measure-release digital|analog\n"
+        "       WorldClockBench --measure-trim digital|analog [--skip-trim]\n");
     return 2;
 }
 
@@ -772,10 +829,11 @@ int wmain(int argc, wchar_t** argv) {
     int frames = 100;
     enum class Mode {
         Timing, WriteGolden, CheckGolden, CheckIncremental, CheckFormatFailure, CheckRelease,
-        MeasureRelease
+        MeasureRelease, MeasureTrim
     } mode = Mode::Timing;
     std::filesystem::path goldenDir = L"golden";
     DisplayMode measureMode = DisplayMode::Digital;
+    bool skipTrim = false;
 
     for (int i = 1; i < argc; ++i) {
         const std::wstring a = argv[i];
@@ -799,6 +857,13 @@ int wmain(int argc, wchar_t** argv) {
             const std::wstring m = argv[++i];
             if (m == L"analog")       measureMode = DisplayMode::Analog;
             else if (m != L"digital") return Usage();
+        } else if (a == L"--measure-trim" && i + 1 < argc) {
+            mode = Mode::MeasureTrim;
+            const std::wstring m = argv[++i];
+            if (m == L"analog")       measureMode = DisplayMode::Analog;
+            else if (m != L"digital") return Usage();
+        } else if (a == L"--skip-trim") {
+            skipTrim = true;
         } else {
             return Usage();
         }
@@ -823,6 +888,7 @@ int wmain(int argc, wchar_t** argv) {
         case Mode::CheckFormatFailure: rc = RunFormatFailureCheck(hwnd); break;
         case Mode::CheckRelease: rc = RunReleaseCheck(hwnd); break;
         case Mode::MeasureRelease: rc = RunReleaseMeasure(hwnd, measureMode); break;
+        case Mode::MeasureTrim: rc = RunTrimMeasure(hwnd, measureMode, skipTrim); break;
     }
 
     DestroyWindow(hwnd);
