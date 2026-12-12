@@ -366,9 +366,9 @@ icons/                      application icons
 
 Possible future additions:
 
-- [ ] Custom colors and themes (currently a single dark translucent theme)
-- [ ] Multiple gadget instances (currently one panel with many cities)
-- [ ] "Revert" in the settings app (restore the snapshot taken when it opened)
+- [ ] Custom colors and themes (currently a single dark translucent theme) — [#106](https://github.com/kaito2001-osaka/world-clock-widget/issues/106)
+- [ ] Multiple gadget instances (currently one panel with many cities) — [#107](https://github.com/kaito2001-osaka/world-clock-widget/issues/107)
+- [ ] "Revert" in the settings app (restore the snapshot taken when it opened) — [#108](https://github.com/kaito2001-osaka/world-clock-widget/issues/108)
 
 ## License
 
