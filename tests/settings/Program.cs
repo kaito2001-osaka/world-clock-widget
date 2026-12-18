@@ -66,6 +66,13 @@ try
     Check(status == ConfigLoadStatus.Missing, "no file: missing");
     ConfigModel.LoadFile(Path.Combine(dir, "gone", "config.json"), out status);
     Check(status == ConfigLoadStatus.Missing, "no folder: missing");
+    string bak = path + ".bak";
+    ConfigModel.BackUpFile(path, bak);
+    Check(!File.Exists(bak), "backup of a missing file: nothing written");
+    File.WriteAllText(path, "{\"cities\":[],}");
+    ConfigModel.BackUpFile(path, bak);
+    Check(File.ReadAllText(bak) == "{\"cities\":[],}", "backup of an existing file: same bytes");
+    File.Delete(bak);
 
     // A file that exists but cannot be opened is Unreadable, never Missing: a
     // save may write over a missing file (#102 review). File.Exists is false
@@ -101,6 +108,12 @@ try
         ConfigModel.LoadFile(lockedFile.FullName, out status);
         Check(!exists && status == ConfigLoadStatus.Unreadable,
               $"access denied: unreadable, though File.Exists is false (exists={exists}, status={status})");
+        // The backup before a recovery overwrite must fail too, so the save
+        // stops instead of replacing the file with no copy kept.
+        bool backupThrew = false;
+        try { ConfigModel.BackUpFile(lockedFile.FullName, Path.Combine(dir, "denied.bak")); }
+        catch (UnauthorizedAccessException) { backupThrew = true; }
+        Check(backupThrew && !File.Exists(Path.Combine(dir, "denied.bak")), "access denied: backup throws");
     }
     finally
     {

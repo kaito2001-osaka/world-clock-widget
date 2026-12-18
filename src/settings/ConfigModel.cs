@@ -327,9 +327,21 @@ public sealed class ConfigModel
 
     // Keeps a copy of a config.json that could not be loaded before it is
     // overwritten, so a hand edit with a typo is never simply lost.
-    public static void BackUpExistingFile()
+    public static void BackUpExistingFile() => BackUpFile(ConfigPath, BackupPath);
+
+    // Only "not found" from the copy itself means there is nothing to keep:
+    // File.Exists is also false for a file that cannot be accessed, and the
+    // save that follows could then replace it with no backup (#102 review).
+    // Any other failure throws, and the caller skips the save.
+    internal static void BackUpFile(string path, string backupPath)
     {
-        if (File.Exists(ConfigPath)) File.Copy(ConfigPath, BackupPath, overwrite: true);
+        try
+        {
+            File.Copy(path, backupPath, overwrite: true);
+        }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+        {
+        }
     }
 
     // The gadget writes config.json too (menu toggles). A replace can collide
