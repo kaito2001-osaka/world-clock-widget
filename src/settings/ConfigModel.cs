@@ -27,6 +27,14 @@ public enum ConfigLoadStatus
     Invalid,     // read, but not a config this app can parse
 }
 
+// What a save does with the config.json it reads back just before writing.
+public enum SaveAction
+{
+    Merge,      // the file reads cleanly: keep its value for fields not edited
+    Overwrite,  // write the window's settings as they are
+    Abort,      // write nothing: the file may hold edits the window never saw
+}
+
 public sealed class ConfigModel
 {
     [JsonPropertyName("cities")]       public List<CityModel> Cities { get; set; } = new();
@@ -397,6 +405,21 @@ public sealed class ConfigModel
             Theme = Pick(c => c.Theme),
         };
     }
+
+    // Decides a save from the status of the save-time reload. `openedUnusable`
+    // is true while the window still shows the defaults it fell back to because
+    // config.json could not be loaded when it opened (#23): the user was told
+    // that saving replaces the file, so a file that still cannot be read is
+    // backed up and overwritten. Otherwise the window was showing the file's
+    // contents, and a file that became unreadable since then is most likely
+    // being edited by hand (a trailing comma, a save in progress); writing the
+    // window's older copy would discard that edit, so the save stops (#102).
+    public static SaveAction DecideSave(bool openedUnusable, ConfigLoadStatus diskStatus) => diskStatus switch
+    {
+        ConfigLoadStatus.Ok => SaveAction.Merge,
+        ConfigLoadStatus.Missing => SaveAction.Overwrite,
+        _ => openedUnusable ? SaveAction.Overwrite : SaveAction.Abort,
+    };
 
     private static bool SameCities(List<CityModel> a, List<CityModel> b) =>
         a.Select(c => (c.Label, c.Tz)).SequenceEqual(b.Select(c => (c.Label, c.Tz)));

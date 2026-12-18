@@ -12,6 +12,11 @@ public partial class MainWindow : FluentWindow
     // defaults, so the file is backed up before the first save replaces it.
     private bool _backupBeforeSave;
 
+    // Set while the window shows defaults because config.json could not be
+    // loaded when it opened. Only then may a save replace a file it cannot
+    // read; once a save succeeds the window shows the file's contents (#102).
+    private bool _openedUnusable;
+
     // What the window showed right after the last load or save. A save merges
     // against it so fields the user left alone take config.json's current
     // value instead of reverting the gadget's menu toggles (#24).
@@ -52,6 +57,7 @@ public partial class MainWindow : FluentWindow
         if (status is ConfigLoadStatus.Unreadable or ConfigLoadStatus.TooLarge or ConfigLoadStatus.Invalid)
         {
             _backupBeforeSave = true;
+            _openedUnusable = true;
             Loaded += (_, _) => WarnConfigNotLoaded(status);
         }
         else if (loaded.CorrectedFields.Count != 0)
@@ -150,8 +156,25 @@ public partial class MainWindow : FluentWindow
             // The gadget may have written since we loaded. When the file reads
             // cleanly, keep its value for every field not changed here.
             var disk = ConfigModel.Load(out var diskStatus);
-            if (diskStatus == ConfigLoadStatus.Ok)
-                cfg = ConfigModel.Merge(_baseline, cfg, disk);
+            switch (ConfigModel.DecideSave(_openedUnusable, diskStatus))
+            {
+                case SaveAction.Merge:
+                    cfg = ConfigModel.Merge(_baseline, cfg, disk);
+                    break;
+                case SaveAction.Abort:
+                    // Keep both the file and the edits here, so the user can
+                    // fix the file and Apply again.
+                    System.Windows.MessageBox.Show(this,
+                        Strings.SaveStopped(diskStatus switch
+                        {
+                            ConfigLoadStatus.Invalid => Strings.ConfigInvalid,
+                            ConfigLoadStatus.TooLarge => Strings.ConfigTooLarge,
+                            _ => Strings.ConfigUnreadableNow,
+                        }),
+                        Strings.WindowTitle,
+                        System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Warning);
+                    return false;
+            }
             if (_backupBeforeSave)
             {
                 // A failed copy throws and skips the save: better no save than
@@ -160,6 +183,7 @@ public partial class MainWindow : FluentWindow
                 _backupBeforeSave = false;
             }
             cfg.Save();
+            _openedUnusable = false;
             // Show what was actually written (merged values included), so
             // further edits after Apply start from the file's state.
             LoadFromConfig(cfg);

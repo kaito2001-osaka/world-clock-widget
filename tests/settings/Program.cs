@@ -64,12 +64,49 @@ try
     File.Delete(path);
     ConfigModel.LoadFile(path, out status);
     Check(status == ConfigLoadStatus.Missing, "no file: missing");
+
+    // #102: a file that loaded when Settings opened and then gained a trailing
+    // comma in an editor reloads as Invalid, and the save stops there.
+    File.WriteAllText(path, doc);
+    ConfigModel.LoadFile(path, out var openStatus);
+    const string handEdit = "{\"cities\":[{\"label\":\"Lisbon\",\"tz\":\"Europe/Lisbon\"}],}";
+    File.WriteAllText(path, handEdit);
+    ConfigModel.LoadFile(path, out status);
+    Check(openStatus == ConfigLoadStatus.Ok && status == ConfigLoadStatus.Invalid
+          && ConfigModel.DecideSave(openedUnusable: false, status) == SaveAction.Abort,
+          "hand edit left invalid after opening: save stops");
+    // Once the comma is fixed the save merges as usual.
+    File.WriteAllText(path, handEdit.Replace("],}", "]}"));
+    var fixedEdit = ConfigModel.LoadFile(path, out status);
+    Check(status == ConfigLoadStatus.Ok && fixedEdit.Cities[0].Label == "Lisbon"
+          && ConfigModel.DecideSave(openedUnusable: false, status) == SaveAction.Merge,
+          "hand edit fixed: save merges");
 }
 finally
 {
     Directory.Delete(dir, recursive: true);
 }
 Console.WriteLine("Settings: file loading cases passed.");
+
+// What a save does with the save-time reload (#102), for every status, in a
+// window that opened on a readable file and one that fell back to defaults.
+foreach (var (opened, disk, want) in new[]
+{
+    (false, ConfigLoadStatus.Ok,         SaveAction.Merge),
+    (false, ConfigLoadStatus.Missing,    SaveAction.Overwrite),
+    (false, ConfigLoadStatus.Invalid,    SaveAction.Abort),
+    (false, ConfigLoadStatus.TooLarge,   SaveAction.Abort),
+    (false, ConfigLoadStatus.Unreadable, SaveAction.Abort),
+    // Opened on an unusable file (#23): the user was warned that saving
+    // replaces it, so a file that is still unusable is backed up and replaced.
+    (true,  ConfigLoadStatus.Ok,         SaveAction.Merge),
+    (true,  ConfigLoadStatus.Missing,    SaveAction.Overwrite),
+    (true,  ConfigLoadStatus.Invalid,    SaveAction.Overwrite),
+    (true,  ConfigLoadStatus.TooLarge,   SaveAction.Overwrite),
+    (true,  ConfigLoadStatus.Unreadable, SaveAction.Overwrite),
+})
+    Check(ConfigModel.DecideSave(opened, disk) == want, $"save decision: opened unusable={opened}, disk={disk}");
+Console.WriteLine("Settings: save decision cases passed.");
 
 static string Canonical(JsonElement value) => JsonSerializer.Serialize(value);
 static void Check(bool ok, string message)
