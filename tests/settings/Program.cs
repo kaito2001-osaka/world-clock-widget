@@ -64,12 +64,107 @@ try
     File.Delete(path);
     ConfigModel.LoadFile(path, out status);
     Check(status == ConfigLoadStatus.Missing, "no file: missing");
+    ConfigModel.LoadFile(Path.Combine(dir, "gone", "config.json"), out status);
+    Check(status == ConfigLoadStatus.Missing, "no folder: missing");
+    string bak = path + ".bak";
+    ConfigModel.BackUpFile(path, bak);
+    Check(!File.Exists(bak), "backup of a missing file: nothing written");
+    File.WriteAllText(path, "{\"cities\":[],}");
+    ConfigModel.BackUpFile(path, bak);
+    Check(File.ReadAllText(bak) == "{\"cities\":[],}", "backup of an existing file: same bytes");
+    File.Delete(bak);
+
+    // A file that exists but cannot be opened is Unreadable, never Missing: a
+    // save may write over a missing file (#102 review). File.Exists is false
+    // when neither the file's attributes nor its folder's listing can be
+    // read, so it cannot decide this.
+    File.WriteAllText(path, doc);
+    using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+    {
+        ConfigModel.LoadFile(path, out status);
+        Check(status == ConfigLoadStatus.Unreadable, "file locked by another app: unreadable");
+    }
+    var lockedDir = new DirectoryInfo(Path.Combine(dir, "denied"));
+    lockedDir.Create();
+    var lockedFile = new FileInfo(Path.Combine(lockedDir.FullName, "config.json"));
+    File.WriteAllText(lockedFile.FullName, doc);
+    var me = System.Security.Principal.WindowsIdentity.GetCurrent().User!;
+    var fileAcl = lockedFile.GetAccessControl();
+    var denyFile = new System.Security.AccessControl.FileSystemAccessRule(me,
+        System.Security.AccessControl.FileSystemRights.ReadData
+            | System.Security.AccessControl.FileSystemRights.ReadAttributes,
+        System.Security.AccessControl.AccessControlType.Deny);
+    fileAcl.AddAccessRule(denyFile);
+    lockedFile.SetAccessControl(fileAcl);
+    var dirAcl = lockedDir.GetAccessControl();
+    var denyList = new System.Security.AccessControl.FileSystemAccessRule(me,
+        System.Security.AccessControl.FileSystemRights.ListDirectory,
+        System.Security.AccessControl.AccessControlType.Deny);
+    dirAcl.AddAccessRule(denyList);
+    lockedDir.SetAccessControl(dirAcl);
+    try
+    {
+        bool exists = File.Exists(lockedFile.FullName);
+        ConfigModel.LoadFile(lockedFile.FullName, out status);
+        Check(!exists && status == ConfigLoadStatus.Unreadable,
+              $"access denied: unreadable, though File.Exists is false (exists={exists}, status={status})");
+        // The backup before a recovery overwrite must fail too, so the save
+        // stops instead of replacing the file with no copy kept.
+        bool backupThrew = false;
+        try { ConfigModel.BackUpFile(lockedFile.FullName, Path.Combine(dir, "denied.bak")); }
+        catch (UnauthorizedAccessException) { backupThrew = true; }
+        Check(backupThrew && !File.Exists(Path.Combine(dir, "denied.bak")), "access denied: backup throws");
+    }
+    finally
+    {
+        dirAcl.RemoveAccessRule(denyList);
+        lockedDir.SetAccessControl(dirAcl);
+        fileAcl.RemoveAccessRule(denyFile);
+        lockedFile.SetAccessControl(fileAcl);
+    }
+
+    // #102: a file that loaded when Settings opened and then gained a trailing
+    // comma in an editor reloads as Invalid, and the save stops there.
+    File.WriteAllText(path, doc);
+    ConfigModel.LoadFile(path, out var openStatus);
+    const string handEdit = "{\"cities\":[{\"label\":\"Lisbon\",\"tz\":\"Europe/Lisbon\"}],}";
+    File.WriteAllText(path, handEdit);
+    ConfigModel.LoadFile(path, out status);
+    Check(openStatus == ConfigLoadStatus.Ok && status == ConfigLoadStatus.Invalid
+          && ConfigModel.DecideSave(openedUnusable: false, status) == SaveAction.Abort,
+          "hand edit left invalid after opening: save stops");
+    // Once the comma is fixed the save merges as usual.
+    File.WriteAllText(path, handEdit.Replace("],}", "]}"));
+    var fixedEdit = ConfigModel.LoadFile(path, out status);
+    Check(status == ConfigLoadStatus.Ok && fixedEdit.Cities[0].Label == "Lisbon"
+          && ConfigModel.DecideSave(openedUnusable: false, status) == SaveAction.Merge,
+          "hand edit fixed: save merges");
 }
 finally
 {
     Directory.Delete(dir, recursive: true);
 }
 Console.WriteLine("Settings: file loading cases passed.");
+
+// What a save does with the save-time reload (#102), for every status, in a
+// window that opened on a readable file and one that fell back to defaults.
+foreach (var (opened, disk, want) in new[]
+{
+    (false, ConfigLoadStatus.Ok,         SaveAction.Merge),
+    (false, ConfigLoadStatus.Missing,    SaveAction.Overwrite),
+    (false, ConfigLoadStatus.Invalid,    SaveAction.Abort),
+    (false, ConfigLoadStatus.TooLarge,   SaveAction.Abort),
+    (false, ConfigLoadStatus.Unreadable, SaveAction.Abort),
+    // Opened on an unusable file (#23): the user was warned that saving
+    // replaces it, so a file that is still unusable is backed up and replaced.
+    (true,  ConfigLoadStatus.Ok,         SaveAction.Merge),
+    (true,  ConfigLoadStatus.Missing,    SaveAction.Overwrite),
+    (true,  ConfigLoadStatus.Invalid,    SaveAction.Overwrite),
+    (true,  ConfigLoadStatus.TooLarge,   SaveAction.Overwrite),
+    (true,  ConfigLoadStatus.Unreadable, SaveAction.Overwrite),
+})
+    Check(ConfigModel.DecideSave(opened, disk) == want, $"save decision: opened unusable={opened}, disk={disk}");
+Console.WriteLine("Settings: save decision cases passed.");
 
 static string Canonical(JsonElement value) => JsonSerializer.Serialize(value);
 static void Check(bool ok, string message)

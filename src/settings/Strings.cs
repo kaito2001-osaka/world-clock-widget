@@ -91,6 +91,20 @@ public static class Strings
         $"{reason}\nThe default settings are shown.\n\n" +
         "Saving now overwrites config.json. " +
         $"The previous file is kept here:\n{backupPath}");
+    // ConfigUnreadable without its "reopen" hint: reopening would drop the
+    // edits a stopped save keeps.
+    public static string ConfigUnreadableNow => T(
+        "config.json を読み込めませんでした（他のアプリが使用中か、アクセスが拒否されています）。",
+        "config.json could not be read (another app is using it, or access was denied).");
+    public static string SaveStopped(string reason) => T(
+        $"保存直前に config.json を読み直したところ、{reason}\n\n" +
+        "ファイルを手で編集中の可能性があるため、保存を中止しました。config.json は変更していません。" +
+        "この画面の変更もそのまま残っています。\n" +
+        "config.json を修正してから、もう一度［適用］を押してください。",
+        $"Reading config.json again just before saving failed: {reason}\n\n" +
+        "It may be in the middle of a hand edit, so nothing was saved and config.json is unchanged. " +
+        "Your changes in this window are kept.\n" +
+        "Fix config.json, then click Apply again.");
     public static string NeedOneCity => T("少なくとも1つの都市が必要です。", "Add at least one city.");
     public static string SaveFailed(string error) => T(
         $"設定の保存に失敗しました:\n{error}",
