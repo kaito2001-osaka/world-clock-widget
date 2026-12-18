@@ -64,6 +64,51 @@ try
     File.Delete(path);
     ConfigModel.LoadFile(path, out status);
     Check(status == ConfigLoadStatus.Missing, "no file: missing");
+    ConfigModel.LoadFile(Path.Combine(dir, "gone", "config.json"), out status);
+    Check(status == ConfigLoadStatus.Missing, "no folder: missing");
+
+    // A file that exists but cannot be opened is Unreadable, never Missing: a
+    // save may write over a missing file (#102 review). File.Exists is false
+    // when neither the file's attributes nor its folder's listing can be
+    // read, so it cannot decide this.
+    File.WriteAllText(path, doc);
+    using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+    {
+        ConfigModel.LoadFile(path, out status);
+        Check(status == ConfigLoadStatus.Unreadable, "file locked by another app: unreadable");
+    }
+    var lockedDir = new DirectoryInfo(Path.Combine(dir, "denied"));
+    lockedDir.Create();
+    var lockedFile = new FileInfo(Path.Combine(lockedDir.FullName, "config.json"));
+    File.WriteAllText(lockedFile.FullName, doc);
+    var me = System.Security.Principal.WindowsIdentity.GetCurrent().User!;
+    var fileAcl = lockedFile.GetAccessControl();
+    var denyFile = new System.Security.AccessControl.FileSystemAccessRule(me,
+        System.Security.AccessControl.FileSystemRights.ReadData
+            | System.Security.AccessControl.FileSystemRights.ReadAttributes,
+        System.Security.AccessControl.AccessControlType.Deny);
+    fileAcl.AddAccessRule(denyFile);
+    lockedFile.SetAccessControl(fileAcl);
+    var dirAcl = lockedDir.GetAccessControl();
+    var denyList = new System.Security.AccessControl.FileSystemAccessRule(me,
+        System.Security.AccessControl.FileSystemRights.ListDirectory,
+        System.Security.AccessControl.AccessControlType.Deny);
+    dirAcl.AddAccessRule(denyList);
+    lockedDir.SetAccessControl(dirAcl);
+    try
+    {
+        bool exists = File.Exists(lockedFile.FullName);
+        ConfigModel.LoadFile(lockedFile.FullName, out status);
+        Check(!exists && status == ConfigLoadStatus.Unreadable,
+              $"access denied: unreadable, though File.Exists is false (exists={exists}, status={status})");
+    }
+    finally
+    {
+        dirAcl.RemoveAccessRule(denyList);
+        lockedDir.SetAccessControl(dirAcl);
+        fileAcl.RemoveAccessRule(denyFile);
+        lockedFile.SetAccessControl(fileAcl);
+    }
 
     // #102: a file that loaded when Settings opened and then gained a trailing
     // comma in an editor reloads as Invalid, and the save stops there.

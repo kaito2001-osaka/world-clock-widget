@@ -112,11 +112,9 @@ public sealed class ConfigModel
         string json;
         try
         {
-            if (!File.Exists(path))
-            {
-                status = ConfigLoadStatus.Missing;
-                return Default();
-            }
+            // Missing only when the open itself says not found: File.Exists is
+            // also false for a file it cannot access, and a save treats a
+            // missing file as safe to write (#102).
             // One open for the size check and the read, as the gadget does: a
             // replace between two opens could hand us a file that was never
             // checked. The reader decodes like File.ReadAllText (UTF-8 unless
@@ -130,6 +128,11 @@ public sealed class ConfigModel
             using var reader = new StreamReader(stream, System.Text.Encoding.UTF8,
                                                 detectEncodingFromByteOrderMarks: true);
             json = reader.ReadToEnd();
+        }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+        {
+            status = ConfigLoadStatus.Missing;
+            return Default();
         }
         catch
         {
