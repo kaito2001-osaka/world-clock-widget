@@ -78,6 +78,14 @@ RECT DirtyUnion(const std::vector<CityGeometry>& cities);
 // take it back on the next frame (#89).
 bool SteadyFramesDrawNoGeometry(bool analog, const std::vector<CityGeometry>& cities);
 
+// Whether an analog panel keeps each city's face as a bitmap between frames.
+// Only with seconds shown: then the face is blitted back once a second instead
+// of rasterized. Without them the panel draws once a minute, where rasterizing
+// the face again costs well under a millisecond, while the bitmaps would hold
+// a dirty rect's worth of pixels per city all the time -- 200 KiB to 748 KiB
+// in #103's three-city layouts.
+bool CachesAnalogFaces(bool analog, bool showSeconds);
+
 // How far ink reaches past a text layout's box on each side, as DirectWrite's
 // GetOverhangMetrics reports it (positive = outside the box).
 struct InkOverhang {

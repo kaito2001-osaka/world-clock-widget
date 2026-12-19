@@ -95,6 +95,10 @@ bool SteadyFramesDrawNoGeometry(bool analog, const std::vector<CityGeometry>& ci
     });
 }
 
+bool CachesAnalogFaces(bool analog, bool showSeconds) {
+    return analog && showSeconds;
+}
+
 bool InkReaches(const RECT& dirty, float x, float y, float w, float h, const InkOverhang& o) {
     // One pixel of anti-aliasing beyond the ink on every side.
     const float l = x - o.left - 1.f;

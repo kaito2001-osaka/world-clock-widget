@@ -88,11 +88,15 @@ public:
     void BenchSkipTrim(bool skip) { benchSkipTrim_ = skip; }
     // Trims done since the renderer was created.
     int BenchTrims() const { return benchTrims_; }
+    // While set, analog faces are cached with seconds hidden too, as before
+    // #103, so a measurement can compare the two in one binary.
+    void BenchForceFaceCache(bool force) { benchForceFaceCache_ = force; }
 #endif
 
 private:
 #ifdef WORLDCLOCK_BENCH
     bool benchSkipTrim_ = false;
+    bool benchForceFaceCache_ = false;
     int  benchTrims_ = 0;
     bool benchFailTextFormats_ = false;
     BenchStamps bench_{};
@@ -139,7 +143,8 @@ private:
         // the target, so a later frame blits it back instead of rasterizing
         // them again. Sized to the dirty rect, so dropped on any layout change
         // (and with the device); refilled, not reallocated, when the palette
-        // flips at noon and midnight.
+        // flips at noon and midnight. Only kept with seconds shown
+        // (CachesAnalogFaces); a minute-tick panel draws the face each time.
         Microsoft::WRL::ComPtr<ID2D1Bitmap1> faceCache;
         bool faceCached = false;      // faceCache holds this layout's face
         bool faceCacheAm = false;     // in the AM palette (UsesAmPalette)

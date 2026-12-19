@@ -9,6 +9,7 @@ REM   run_bench.cmd --check-format-failure  the last frame survives a font failu
 REM   run_bench.cmd --check-release  graphics released while hidden rebuild the same frames
 REM   run_bench.cmd --measure-release analog  private bytes one release frees
 REM   run_bench.cmd --measure-trim digital   private bytes the trim after a full redraw frees
+REM   run_bench.cmd --measure-face-cache large  private bytes and render time of a minute-tick analog panel
 setlocal
 set VC=C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\vcvars64.bat
 set CMAKE=C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe
