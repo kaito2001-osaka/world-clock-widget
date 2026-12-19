@@ -182,7 +182,14 @@ public partial class MainWindow : FluentWindow
                 ConfigModel.BackUpExistingFile();
                 _backupBeforeSave = false;
             }
-            cfg.Save();
+            if (!cfg.Save())
+            {
+                // Nothing was written; keep the edits here, as for a stopped save.
+                System.Windows.MessageBox.Show(this,
+                    Strings.SaveTooLarge, Strings.WindowTitle,
+                    System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Warning);
+                return false;
+            }
             _openedUnusable = false;
             // Show what was actually written (merged values included), so
             // further edits after Apply start from the file's state.

@@ -389,7 +389,7 @@ static std::string SizeStr(SizeClass s) {
                  default: return "medium"; }
 }
 
-bool WriteConfigFile(const std::wstring& path, const Config& c) {
+static std::string DumpConfig(const Config& c) {
     json::Value root; root.type = json::Type::Object;
     json::Value arr;  arr.type  = json::Type::Array;
     for (auto& e : c.cities) {
@@ -411,7 +411,22 @@ bool WriteConfigFile(const std::wstring& path, const Config& c) {
     root.set(BoolKey(&Config::lockPosition), c.lockPosition);
     root.set(BoolKey(&Config::launchAtStartup), c.launchAtStartup);
     root.set("theme", c.theme);
-    return WriteFileAtomic(path, json::dump(root));
+    return json::dump(root);
+}
+
+// Every config.json write goes through here. Both readers refuse a file over
+// kMaxConfigFileBytes, so writing one would replace a readable file with one
+// neither app can load; pretty-printing a compact file or a long string can
+// get there from an input under the limit (#101). The text is written as is
+// (UTF-8, no BOM), so its size is the size on disk.
+static ConfigEditResult WriteConfigText(const std::wstring& path, const std::string& text) {
+    if (text.size() > (size_t)kMaxConfigFileBytes) return ConfigEditResult::WouldBeTooLarge;
+    return WriteFileAtomic(path, text) ? ConfigEditResult::Written
+                                       : ConfigEditResult::WriteFailed;
+}
+
+bool WriteConfigFile(const std::wstring& path, const Config& c) {
+    return WriteConfigText(path, DumpConfig(c)) == ConfigEditResult::Written;
 }
 
 bool WriteConfigFull(const Config& c) { return WriteConfigFile(ConfigPath(), c); }
@@ -441,16 +456,14 @@ ConfigEditResult EditConfigFileBool(const std::wstring& path, bool Config::* fie
         case ReadResult::Missing: {
             Config c = displayed;
             c.*field = value;
-            return WriteConfigFile(path, c) ? ConfigEditResult::Written
-                                            : ConfigEditResult::WriteFailed;
+            return WriteConfigText(path, DumpConfig(c));
         }
         case ReadResult::Ok:
             break;
     }
     const std::optional<std::string> edited = EditConfigText(text, key, value);
     if (!edited) return ConfigEditResult::ParseFailed;
-    return WriteFileAtomic(path, *edited) ? ConfigEditResult::Written
-                                          : ConfigEditResult::WriteFailed;
+    return WriteConfigText(path, *edited);
 }
 
 bool WriteDefaultConfigIfMissing() {

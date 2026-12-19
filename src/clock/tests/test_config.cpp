@@ -549,6 +549,82 @@ TEST(config_edit_file_leaves_a_file_over_1_mib_alone) {
     CHECK(!Exists(f.path + L".gadget.tmp"));
 }
 
+// ---- saves that would outgrow the size cap (#101) ------------------------
+
+namespace {
+// A compact document, as an external tool writes one, with an extra key the
+// gadget keeps (#86) padded to `noteChars` characters.
+std::string CompactWithNote(size_t noteChars) {
+    return R"({"cities":[{"label":"Osaka","tz":"Asia/Tokyo"}],"lockPosition":false,"note":")" +
+           std::string(noteChars, 'x') + "\"}";
+}
+// The note length whose one-key edit comes out at exactly `bytes`: the edit's
+// size grows one for one with the note.
+size_t NoteCharsForEditedSize(size_t bytes) {
+    const size_t probe = 1000;
+    const size_t probeSize = EditConfigText(CompactWithNote(probe), "lockPosition", true)->size();
+    return probe + (bytes - probeSize);
+}
+} // namespace
+
+TEST(config_edit_file_refuses_an_edit_that_would_outgrow_1_mib) {
+    // The issue's case: one byte under the cap, and readable, until
+    // pretty-printing the edit pushes it over.
+    TempFile f("edit_outgrows");
+    const std::string compact = R"({"cities":[{"label":"Osaka","tz":"Asia/Tokyo"}],"lockPosition":false,"note":")";
+    const std::string in = compact + std::string((size_t)kMaxConfigFileBytes - 1 - compact.size() - 2, 'x') + "\"}";
+    CHECK_EQ(in.size(), (size_t)kMaxConfigFileBytes - 1);
+    f.Write(in);
+    CHECK(LoadConfigFile(f.path).status == ConfigLoadStatus::Ok);
+
+    CHECK(EditConfigFileBool(f.path, &Config::lockPosition, true, DefaultConfig()) ==
+          ConfigEditResult::WouldBeTooLarge);
+    CHECK(f.Read() == in);
+    CHECK(!Exists(f.path + L".gadget.tmp"));
+}
+
+TEST(config_edit_file_writes_an_edit_of_exactly_1_mib) {
+    TempFile f("edit_at_cap");
+    const size_t note = NoteCharsForEditedSize((size_t)kMaxConfigFileBytes);
+    f.Write(CompactWithNote(note));
+    CHECK(EditConfigFileBool(f.path, &Config::lockPosition, true, DefaultConfig()) ==
+          ConfigEditResult::Written);
+    const std::string after = f.Read();
+    CHECK_EQ(after.size(), (size_t)kMaxConfigFileBytes);
+    CHECK(after.find(std::string(note, 'x')) != std::string::npos);
+    ConfigLoadResult r = LoadConfigFile(f.path);
+    CHECK(r.status == ConfigLoadStatus::Ok);
+    CHECK(r.config.lockPosition);
+
+    // One byte more is refused, and the file stays as it was.
+    const std::string over = CompactWithNote(note + 1);
+    f.Write(over);
+    CHECK(EditConfigFileBool(f.path, &Config::lockPosition, true, DefaultConfig()) ==
+          ConfigEditResult::WouldBeTooLarge);
+    CHECK(f.Read() == over);
+}
+
+TEST(config_full_writes_refuse_a_config_over_1_mib) {
+    // The gadget does not cut `theme` on load, so a displayed config can carry
+    // one long enough to overflow the full writer too.
+    Config big = DefaultConfig();
+    big.theme = std::string((size_t)kMaxConfigFileBytes, 'a');
+
+    TempFile f("write_outgrows");
+    const std::string in = R"({"opacity": 40})";
+    f.Write(in);
+    CHECK(!WriteConfigFile(f.path, big));
+    CHECK(f.Read() == in);
+    CHECK(!Exists(f.path + L".gadget.tmp"));
+
+    // A toggle with no file writes the displayed config, under the same cap.
+    TempFile missing("edit_missing_outgrows");
+    CHECK(EditConfigFileBool(missing.path, &Config::alwaysOnTop, true, big) ==
+          ConfigEditResult::WouldBeTooLarge);
+    CHECK(!Exists(missing.path));
+    CHECK(!Exists(missing.path + L".gadget.tmp"));
+}
+
 TEST(config_edit_file_rewrites_a_utf16_file_as_utf8_keeping_its_keys) {
     TempFile f("edit_utf16");
     const std::string doc = R"({"cities":[{"label":"Osaka","tz":"Asia/Tokyo"}],"custom":"kept"})";
