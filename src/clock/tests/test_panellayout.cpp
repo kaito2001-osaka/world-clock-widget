@@ -396,3 +396,18 @@ TEST(steady_frames_no_geometry_from_real_layouts) {
     CHECK(!g[0].dirtyAvoidsCorners);
     CHECK(!SteadyFramesDrawNoGeometry(false, g));
 }
+
+// ---- CachesAnalogFaces (#103) -----------------------------------------------
+
+TEST(caches_analog_faces_only_with_seconds) {
+    // Drawn every second: blitting the face back beats rasterizing it.
+    CHECK(CachesAnalogFaces(true, true));
+    // Drawn once a minute: the bitmaps would only hold memory.
+    CHECK(!CachesAnalogFaces(true, false));
+}
+
+TEST(caches_analog_faces_never_in_digital) {
+    // Digital panels have no face to keep.
+    CHECK(!CachesAnalogFaces(false, true));
+    CHECK(!CachesAnalogFaces(false, false));
+}

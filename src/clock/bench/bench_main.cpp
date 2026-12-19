@@ -8,6 +8,7 @@
 //   WorldClockBench --check-release
 //   WorldClockBench --measure-release digital|analog
 //   WorldClockBench --measure-trim digital|analog [--skip-trim]
+//   WorldClockBench --measure-face-cache medium|large [--force-cache]
 //
 // The gadget draws at 1 Hz, so its process CPU time over a few minutes is
 // noise. This drives the real Renderer against a hidden layered window with
@@ -21,8 +22,9 @@
 //
 // --check-incremental needs no goldens: it renders a timeline that crosses
 // midnight and noon both incrementally and with a full redraw on every frame,
-// and compares the two after each frame. On a mismatch it writes both frames,
-// in the golden format, to the golden directory.
+// and compares the two after each frame; then flips the seconds and does it
+// again. On a mismatch it writes both frames, in the golden format, to the
+// golden directory.
 #include <windows.h>
 #include <psapi.h>
 
@@ -456,11 +458,23 @@ int RunIncrementalCheck(HWND hwnd, const std::filesystem::path& dumpDir) {
             ++failures;
             continue;
         }
+        // The timeline, then again after a reload that flips the seconds: the
+        // face cache is kept with seconds and not without (#103), so this
+        // crosses from one to the other in both directions over the set.
+        Case flipped = c;
+        flipped.showSeconds = !c.showSeconds;
         bool ok = true;
-        for (size_t f = 0; f < timeline.size() && ok; ++f) {
-            inc.Render(timeline[f]);
+        for (size_t f = 0; f < 2 * timeline.size() && ok; ++f) {
+            if (f == timeline.size() &&
+                (!inc.SetConfig(MakeConfig(flipped)) || !full.SetConfig(MakeConfig(flipped)))) {
+                std::printf("FAIL  %s: reload with seconds %s failed\n", name.c_str(),
+                            flipped.showSeconds ? "on" : "off");
+                ok = false;
+                break;
+            }
+            inc.Render(timeline[f % timeline.size()]);
             full.BenchForceFullRedraw();
-            full.Render(timeline[f]);
+            full.Render(timeline[f % timeline.size()]);
 
             const SIZE sz = inc.BenchSurface();
             const SIZE fsz = full.BenchSurface();
@@ -501,8 +515,9 @@ int RunIncrementalCheck(HWND hwnd, const std::filesystem::path& dumpDir) {
         inc.Shutdown();
         full.Shutdown();
     }
-    std::printf("%d of %zu configuration(s) match a full redraw on all %zu frames\n",
-                matched, GoldenCases().size(), timeline.size());
+    std::printf("%d of %zu configuration(s) match a full redraw on all %zu frames, "
+                "before and after flipping the seconds\n",
+                matched, GoldenCases().size(), 2 * timeline.size());
     if (failures) std::printf("%d FAILED\n", failures);
     return failures ? 1 : 0;
 }
@@ -810,6 +825,49 @@ int RunTrimMeasure(HWND hwnd, DisplayMode mode, bool skipTrim) {
     return ok ? 0 : 1;
 }
 
+// ---- the analog face cache without seconds (#103) -------------------------------
+
+// Private bytes and the median render time of a minute-tick analog panel,
+// without the face cache or, with `forceCache`, with it as before #103.
+// #103's configs: horizontal, three cities, seconds off, medium at DPI 96 or
+// large at DPI 192. Ten warm-up frames and fifty measured ones, a synthetic
+// minute apart, as the gadget draws them. Compare the two in fresh processes,
+// a few runs each, alternating.
+int RunFaceCacheMeasure(HWND hwnd, SizeClass size, bool forceCache) {
+    const Case c{ DisplayMode::Analog, LayoutDir::Horizontal, false, size,
+                  size == SizeClass::Large ? 192u : 96u, 3, 24 };
+    Renderer r;
+    if (!Setup(r, hwnd, c)) {
+        std::printf("renderer init failed\n");
+        return 1;
+    }
+    r.BenchForceFaceCache(forceCache);
+    system_clock::time_point now = kStart;
+    for (int i = 0; i < 10; ++i, now += minutes{ 1 }) r.Render(now);
+
+    LARGE_INTEGER freq;
+    QueryPerformanceFrequency(&freq);
+    std::vector<double> ms;
+    bool ok = true;
+    for (int i = 0; i < 50; ++i, now += minutes{ 1 }) {
+        LARGE_INTEGER t0, t1;
+        QueryPerformanceCounter(&t0);
+        r.Render(now);
+        QueryPerformanceCounter(&t1);
+        if (!FrameComplete(r.BenchLastFrame())) ok = false;
+        ms.push_back((double)(t1.QuadPart - t0.QuadPart) * 1000.0 / (double)freq.QuadPart);
+    }
+    const SIZE_T priv = PrivateBytes();
+
+    const SIZE sz = r.BenchSurface();
+    std::printf("analog nosec %s %udpi %ldx%ld%s: private %.0f KiB, render median %.3f ms%s\n",
+                SizeName(size), c.dpi, sz.cx, sz.cy, forceCache ? " --force-cache" : "",
+                (double)priv / 1024.0, Percentile(ms, 0.5),
+                ok ? "" : "  FRAME RETURNED EARLY");
+    r.Shutdown();
+    return ok ? 0 : 1;
+}
+
 int Usage() {
     std::fprintf(stderr,
         "usage: WorldClockBench [--frames N]\n"
@@ -819,7 +877,8 @@ int Usage() {
         "       WorldClockBench --check-format-failure\n"
         "       WorldClockBench --check-release\n"
         "       WorldClockBench --measure-release digital|analog\n"
-        "       WorldClockBench --measure-trim digital|analog [--skip-trim]\n");
+        "       WorldClockBench --measure-trim digital|analog [--skip-trim]\n"
+        "       WorldClockBench --measure-face-cache medium|large [--force-cache]\n");
     return 2;
 }
 
@@ -829,11 +888,13 @@ int wmain(int argc, wchar_t** argv) {
     int frames = 100;
     enum class Mode {
         Timing, WriteGolden, CheckGolden, CheckIncremental, CheckFormatFailure, CheckRelease,
-        MeasureRelease, MeasureTrim
+        MeasureRelease, MeasureTrim, MeasureFaceCache
     } mode = Mode::Timing;
     std::filesystem::path goldenDir = L"golden";
     DisplayMode measureMode = DisplayMode::Digital;
+    SizeClass measureSize = SizeClass::Medium;
     bool skipTrim = false;
+    bool forceCache = false;
 
     for (int i = 1; i < argc; ++i) {
         const std::wstring a = argv[i];
@@ -864,6 +925,13 @@ int wmain(int argc, wchar_t** argv) {
             else if (m != L"digital") return Usage();
         } else if (a == L"--skip-trim") {
             skipTrim = true;
+        } else if (a == L"--measure-face-cache" && i + 1 < argc) {
+            mode = Mode::MeasureFaceCache;
+            const std::wstring s = argv[++i];
+            if (s == L"large")       measureSize = SizeClass::Large;
+            else if (s != L"medium") return Usage();
+        } else if (a == L"--force-cache") {
+            forceCache = true;
         } else {
             return Usage();
         }
@@ -889,6 +957,7 @@ int wmain(int argc, wchar_t** argv) {
         case Mode::CheckRelease: rc = RunReleaseCheck(hwnd); break;
         case Mode::MeasureRelease: rc = RunReleaseMeasure(hwnd, measureMode); break;
         case Mode::MeasureTrim: rc = RunTrimMeasure(hwnd, measureMode, skipTrim); break;
+        case Mode::MeasureFaceCache: rc = RunFaceCacheMeasure(hwnd, measureSize, forceCache); break;
     }
 
     DestroyWindow(hwnd);

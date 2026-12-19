@@ -552,6 +552,10 @@ void Renderer::Render(system_clock::time_point now) {
         // and pixel-aligned, so the pixels it lets through are computed
         // exactly as in a full redraw.
         const bool analog = cfg_.displayMode == DisplayMode::Analog;
+        bool cacheFaces = CachesAnalogFaces(analog, cfg_.showSeconds);
+#ifdef WORLDCLOCK_BENCH
+        if (analog && benchForceFaceCache_) cacheFaces = true;
+#endif
         for (size_t i = 0; i < geom_.size(); ++i) {
             const CityGeometry& g = geom_[i];
             const RECT& d = g.dirty;
@@ -562,7 +566,7 @@ void Renderer::Render(system_clock::time_point now) {
 
             CityVisual& v = visuals_[i];
             const bool am = analog && UsesAmPalette(lts_[i]);
-            if (analog && v.faceCached && v.faceCacheAm == am) {
+            if (cacheFaces && v.faceCached && v.faceCacheAm == am) {
                 // The background and the face as an earlier frame drew them
                 // here. Copied rather than blended, since they replace what
                 // is in the rect; one to one and on whole pixels, so every
@@ -578,9 +582,11 @@ void Renderer::Render(system_clock::time_point now) {
                 else                      DrawBackground(rt_.Get());
                 if (analog) {
                     DrawAnalogFace(rt_.Get(), i, am);
-                    rt_->PopAxisAlignedClip();
-                    RefreshFaceCache(i, am);
-                    rt_->PushAxisAlignedClip(clip, D2D1_ANTIALIAS_MODE_ALIASED);
+                    if (cacheFaces) {
+                        rt_->PopAxisAlignedClip();
+                        RefreshFaceCache(i, am);
+                        rt_->PushAxisAlignedClip(clip, D2D1_ANTIALIAS_MODE_ALIASED);
+                    }
                 }
             }
             if (analog) DrawAnalogHands(rt_.Get(), i, am, true);
