@@ -28,6 +28,9 @@ const UiStrings kUiJa = {
     L"ファイルを修正するか、設定アプリから保存し直してください。",
     L"config.json に変更を保存できませんでした。\n"
     L"ファイルが読み取り専用でないか確認し、もう一度お試しください。",
+    L"この変更を保存すると config.json が 1 MiB を超えて読み込めなくなるため、"
+    L"保存しませんでした。config.json は変更していません。\n"
+    L"ファイルの不要な項目を削ってから、もう一度お試しください。",
 
     L"設定…",
     L"常に最前面",
@@ -63,6 +66,9 @@ const UiStrings kUiEn = {
     L"Fix the file, or save again from the settings app.",
     L"The change could not be saved to config.json.\n"
     L"Check that the file is not read-only, then try again.",
+    L"This change was not saved because it would make config.json larger than 1 MiB,"
+    L" too large to load. config.json is unchanged.\n"
+    L"Remove what the file does not need, then try again.",
 
     L"Settings…",
     L"Always on top",

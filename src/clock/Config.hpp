@@ -97,7 +97,9 @@ std::optional<Config> ParseConfig(const std::string& text);
 // The largest config.json either app reads, in bytes on disk. Ours are a few
 // hundred bytes; anything larger is not a settings file. The settings app
 // (ConfigModel.MaxFileBytes) uses the same number, so both refuse the same
-// files for the same reason (#87).
+// files for the same reason (#87). The writers hold to it too: a save whose
+// result would be larger is refused, since the next load would reject it (#101).
+// Exactly this many bytes is still accepted.
 constexpr long long kMaxConfigFileBytes = 1 << 20;
 
 // The bytes of a config file as UTF-8 text, the way the settings app's
@@ -140,6 +142,8 @@ enum class ConfigEditResult {
     TooLarge,      // the file is larger than kMaxConfigFileBytes; left alone
     ParseFailed,   // the file is not a JSON object; left alone
     WriteFailed,   // the edit could not be written; the old file stands
+    WouldBeTooLarge, // the edited file would be larger than kMaxConfigFileBytes,
+                     // so no load could read it; not written, the old file stands
 };
 
 // Set one boolean setting in the config file at `path`. A file that exists
@@ -163,7 +167,8 @@ bool NeedsApply(bool shownIsFromFile, const Config& shown, const Config& loaded)
 // at it leaves it alone.
 bool         WriteDefaultConfigIfMissing();
 // Serialize the full config and replace `path` with it. Leaves no temp file
-// behind on failure.
+// behind on failure. Writes nothing when the result would be larger than
+// kMaxConfigFileBytes (a long `theme` is not cut on load).
 bool         WriteConfigFile(const std::wstring& path, const Config& c);
 bool         WriteConfigFull(const Config& c);  // WriteConfigFile(ConfigPath(), c)
 

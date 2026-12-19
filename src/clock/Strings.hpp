@@ -26,6 +26,7 @@ struct UiStrings {
     const wchar_t* saveUnreadable;
     const wchar_t* saveTooLarge;
     const wchar_t* saveWriteFailed;
+    const wchar_t* saveWouldBeTooLarge;
 
     const wchar_t* menuSettings;
     const wchar_t* menuTopmost;

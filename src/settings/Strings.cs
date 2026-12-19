@@ -105,6 +105,13 @@ public static class Strings
         "It may be in the middle of a hand edit, so nothing was saved and config.json is unchanged. " +
         "Your changes in this window are kept.\n" +
         "Fix config.json, then click Apply again.");
+    public static string SaveTooLarge => T(
+        "保存すると config.json が 1 MiB を超えて次回から読み込めなくなるため、保存を中止しました。" +
+        "config.json は変更していません。この画面の変更もそのまま残っています。\n" +
+        "config.json の長すぎる値（theme など）を短くしてから、もう一度［適用］を押してください。",
+        "Saving would make config.json larger than 1 MiB, too large to load next time, so nothing was saved " +
+        "and config.json is unchanged. Your changes in this window are kept.\n" +
+        "Shorten the overly long values in config.json (such as theme), then click Apply again.");
     public static string NeedOneCity => T("少なくとも1つの都市が必要です。", "Add at least one city.");
     public static string SaveFailed(string error) => T(
         $"設定の保存に失敗しました:\n{error}",

@@ -353,10 +353,22 @@ public sealed class ConfigModel
     // Atomic write: write to a temp file then replace, so the gadget's file
     // watcher never observes a half-written config. The temp name is ours
     // alone; the gadget replaces through "config.json.gadget.tmp".
-    public void Save()
+    // Returns false, writing nothing, when the file would be larger than
+    // MaxFileBytes: both apps refuse such a file on the next load, and the
+    // serializer can get there from a smaller file (every non-ASCII character
+    // in a long string becomes a 6-byte \uXXXX escape) (#101).
+    public bool Save() => SaveTo(ConfigPath);
+
+    // Whether Save would write this config, so a caller can find out before
+    // doing anything else for the save (the backup before it).
+    public bool FitsInFile() => ToFileBytes().Length <= MaxFileBytes;
+
+    private byte[] ToFileBytes() => JsonSerializer.SerializeToUtf8Bytes(this, Opts);
+
+    public bool SaveTo(string path)
     {
-        var json = JsonSerializer.SerializeToUtf8Bytes(this, Opts);
-        var path = ConfigPath;
+        var json = ToFileBytes();
+        if (json.Length > MaxFileBytes) return false;
         var tmp = path + ".settings.tmp";
         // Flush to disk before the replace: otherwise a crash or power cut can
         // commit the rename while the data is still cached, leaving
@@ -378,7 +390,7 @@ public sealed class ConfigModel
             {
                 if (File.Exists(path)) File.Replace(tmp, path, null);
                 else File.Move(tmp, path);
-                return;
+                return true;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
                                        && attempt < ReplaceAttempts)

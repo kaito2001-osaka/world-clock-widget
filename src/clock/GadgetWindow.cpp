@@ -522,6 +522,9 @@ bool GadgetWindow::PersistToggle(bool Config::* field, bool value) {
         case ConfigEditResult::TooLarge:
             ShowWarning(std::wstring(Ui().saveTooLarge) + kConfigPathHint);
             return false;
+        case ConfigEditResult::WouldBeTooLarge:
+            ShowWarning(std::wstring(Ui().saveWouldBeTooLarge) + kConfigPathHint);
+            return false;
         case ConfigEditResult::WriteFailed:
         default:
             ShowWarning(std::wstring(Ui().saveWriteFailed) + kConfigPathHint);
