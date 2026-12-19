@@ -359,9 +359,15 @@ public sealed class ConfigModel
     // in a long string becomes a 6-byte \uXXXX escape) (#101).
     public bool Save() => SaveTo(ConfigPath);
 
+    // Whether Save would write this config, so a caller can find out before
+    // doing anything else for the save (the backup before it).
+    public bool FitsInFile() => ToFileBytes().Length <= MaxFileBytes;
+
+    private byte[] ToFileBytes() => JsonSerializer.SerializeToUtf8Bytes(this, Opts);
+
     public bool SaveTo(string path)
     {
-        var json = JsonSerializer.SerializeToUtf8Bytes(this, Opts);
+        var json = ToFileBytes();
         if (json.Length > MaxFileBytes) return false;
         var tmp = path + ".settings.tmp";
         // Flush to disk before the replace: otherwise a crash or power cut can

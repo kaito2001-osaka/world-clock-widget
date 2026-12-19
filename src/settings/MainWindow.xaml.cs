@@ -175,14 +175,23 @@ public partial class MainWindow : FluentWindow
                         System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Warning);
                     return false;
             }
-            if (_backupBeforeSave)
+            // Checked before the backup: a refused save must leave the backup
+            // and _backupBeforeSave as they were, so the next Apply still keeps
+            // a copy of the file it replaces. Save checks again and writes
+            // nothing if the config somehow outgrew the cap since (#101).
+            bool tooLarge = !cfg.FitsInFile();
+            if (!tooLarge)
             {
-                // A failed copy throws and skips the save: better no save than
-                // overwriting the only copy of the user's settings.
-                ConfigModel.BackUpExistingFile();
-                _backupBeforeSave = false;
+                if (_backupBeforeSave)
+                {
+                    // A failed copy throws and skips the save: better no save than
+                    // overwriting the only copy of the user's settings.
+                    ConfigModel.BackUpExistingFile();
+                    _backupBeforeSave = false;
+                }
+                tooLarge = !cfg.Save();
             }
-            if (!cfg.Save())
+            if (tooLarge)
             {
                 // Nothing was written; keep the edits here, as for a stopped save.
                 System.Windows.MessageBox.Show(this,

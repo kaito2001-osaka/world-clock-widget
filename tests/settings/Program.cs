@@ -150,7 +150,7 @@ try
     var escaped = ConfigModel.LoadFile(path, out status);
     escaped.Opacity = 70;
     Check(status == ConfigLoadStatus.Ok && before.Length < ConfigModel.MaxFileBytes
-          && !escaped.SaveTo(path) && File.ReadAllBytes(path).AsSpan().SequenceEqual(before)
+          && !escaped.FitsInFile() && !escaped.SaveTo(path) && File.ReadAllBytes(path).AsSpan().SequenceEqual(before)
           && !File.Exists(tmp),
           "save that would grow past 1 MiB: refused, file unchanged");
 
@@ -158,14 +158,14 @@ try
     var sized = new ConfigModel { Cities = { new CityModel { Label = "Osaka", Tz = "Asia/Tokyo" } }, Theme = "" };
     Check(sized.SaveTo(path), "short save: written");
     sized.Theme = new string('a', (int)(ConfigModel.MaxFileBytes - new FileInfo(path).Length));
-    bool atCapSaved = sized.SaveTo(path);
+    bool atCapSaved = sized.FitsInFile() && sized.SaveTo(path);
     long atCapLength = new FileInfo(path).Length;
     ConfigModel.LoadFile(path, out status);
     Check(atCapSaved && atCapLength == ConfigModel.MaxFileBytes && status == ConfigLoadStatus.Ok,
           $"1 MiB save: written and loads (length={atCapLength}, status={status})");
     before = File.ReadAllBytes(path);
     sized.Theme += "a";
-    Check(!sized.SaveTo(path) && File.ReadAllBytes(path).AsSpan().SequenceEqual(before) && !File.Exists(tmp),
+    Check(!sized.FitsInFile() && !sized.SaveTo(path) && File.ReadAllBytes(path).AsSpan().SequenceEqual(before) && !File.Exists(tmp),
           "1 MiB + 1 byte save: refused, file unchanged");
 }
 finally
