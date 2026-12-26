@@ -194,6 +194,103 @@ foreach (var (opened, disk, want) in new[]
     Check(ConfigModel.DecideSave(opened, disk) == want, $"save decision: opened unusable={opened}, disk={disk}");
 Console.WriteLine("Settings: save decision cases passed.");
 
+// Revert (#108) spans every successful Apply in the same window. Use a
+// non-default opening config and change the gadget's toggles on both sides
+// of the second Apply.
+{
+    var opening = ConfigModel.Default();
+    opening.Opacity = 65;
+    opening.LaunchAtStartup = true;
+    var session = new SettingsSession(opening, ConfigLoadStatus.Ok);
+    Check(!session.CanRevert, "revert: disabled at open");
+
+    var edited = opening.Clone();
+    edited.Opacity = 40;
+    edited.Cities.Reverse();
+    edited.LaunchAtStartup = false;
+    var first = session.Apply(edited, opening);
+    Check(!session.CanRevert, "revert: a failed Apply would leave no changes to undo");
+    session.Saved(first, edited);
+    Check(session.CanRevert, "revert: enabled after Apply");
+
+    var disk = first.Clone();
+    disk.AlwaysOnTop = true;
+    edited = first.Clone();
+    edited.ShowSeconds = true;
+    var second = session.Apply(edited, disk);
+    Check(second.AlwaysOnTop && second.ShowSeconds && second.Opacity == 40
+          && !second.LaunchAtStartup && second.Cities[0].Label == "New York",
+          "apply: keep the gadget toggle alongside the window edits");
+    session.Saved(second, edited);
+
+    disk = second.Clone();
+    disk.LockPosition = true;
+    var reverted = session.Revert(disk) ?? throw new Exception("expected changes to revert");
+    var expected = opening.Clone();
+    expected.AlwaysOnTop = expected.LockPosition = true;
+    Check(JsonSerializer.Serialize(reverted) == JsonSerializer.Serialize(expected),
+          "revert: restore cities, opacity, seconds and startup, keep both gadget toggles");
+    Check(session.CanRevert, "revert: a failed write can be retried");
+    session.Saved(reverted, edited: null);
+    Check(!session.CanRevert, "revert: disabled after success");
+
+    // The next Apply starts from what Revert actually saved. Only changes
+    // still owned by this window can be undone.
+    edited = reverted.Clone();
+    edited.Opacity = 25;
+    edited.Size = "large";
+    var third = session.Apply(edited, reverted);
+    session.Saved(third, edited);
+    disk = third.Clone();
+    disk.Opacity = 50;
+    var retry = session.Revert(disk);
+    Check(retry != null && retry.Opacity == 50 && retry.Size == opening.Size && retry.AlwaysOnTop && retry.LockPosition,
+          "revert: preserve a later disk edit to the same field");
+    edited = third.Clone();
+    edited.Size = opening.Size;
+    var restored = session.Apply(edited, disk);
+    session.Saved(restored, edited);
+    Check(!session.CanRevert, "revert: no changes left after a disk edit and a manual reset");
+}
+
+{
+    var opening = ConfigModel.Default();
+    var session = new SettingsSession(opening, ConfigLoadStatus.Ok);
+    var disk = opening.Clone();
+    disk.LockPosition = true;
+    var merged = session.Apply(opening.Clone(), disk);
+    session.Saved(merged, opening);
+    Check(!session.CanRevert, "revert: a gadget-only change does not enable the button");
+    var edited = merged.Clone();
+    edited.AlwaysOnTop = true;
+    var applied = session.Apply(edited, merged);
+    session.Saved(applied, edited);
+    var reverted = session.Revert(applied);
+    Check(reverted != null && !reverted.AlwaysOnTop && reverted.LockPosition,
+          "revert: undo a toggle made here, keep one made by the gadget");
+    Check(session.Revert(merged) == null && !session.CanRevert,
+          "revert: skip writing when the gadget already undid the last change");
+}
+
+foreach (var status in Enum.GetValues<ConfigLoadStatus>())
+{
+    var opening = ConfigModel.Default();
+    var session = new SettingsSession(opening, status);
+    var edited = opening.Clone();
+    edited.Cities.RemoveAt(0);
+    var applied = session.Apply(edited, disk: null);
+    session.Saved(applied, edited);
+    Check(session.CanRevert == (status is ConfigLoadStatus.Ok or ConfigLoadStatus.Missing),
+          $"revert: only a valid opening state can be restored ({status})");
+    if (session.CanRevert)
+    {
+        var reverted = session.Revert(disk: null);
+        Check(reverted != null && reverted.Cities.Count == 4 && reverted.Cities[0].Label == "Tokyo",
+              "revert: rebuild a missing file from the opening cities");
+    }
+}
+Console.WriteLine("Settings: revert cases passed.");
+
 static string Canonical(JsonElement value) => JsonSerializer.Serialize(value);
 static void Check(bool ok, string message)
 {

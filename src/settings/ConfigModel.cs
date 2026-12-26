@@ -35,6 +35,25 @@ public enum SaveAction
     Abort,      // write nothing: the file may hold edits the window never saw
 }
 
+[Flags]
+internal enum ConfigFields
+{
+    None = 0,
+    Cities = 1 << 0,
+    DisplayMode = 1 << 1,
+    Layout = 1 << 2,
+    HourFormat = 1 << 3,
+    ShowDate = 1 << 4,
+    DateFormat = 1 << 5,
+    ShowSeconds = 1 << 6,
+    Size = 1 << 7,
+    Opacity = 1 << 8,
+    AlwaysOnTop = 1 << 9,
+    LockPosition = 1 << 10,
+    LaunchAtStartup = 1 << 11,
+    Theme = 1 << 12,
+}
+
 public sealed class ConfigModel
 {
     [JsonPropertyName("cities")]       public List<CityModel> Cities { get; set; } = new();
@@ -409,27 +428,46 @@ public sealed class ConfigModel
     // saved, `edited` is what it shows now, `disk` is config.json as it is now.
     // A field the user did not change in the window takes the file's value, so
     // a change made elsewhere since (the gadget's menu toggles) is not reverted.
-    public static ConfigModel Merge(ConfigModel baseline, ConfigModel edited, ConfigModel disk)
-    {
-        T Pick<T>(Func<ConfigModel, T> f) =>
-            EqualityComparer<T>.Default.Equals(f(edited), f(baseline)) ? f(disk) : f(edited);
+    public static ConfigModel Merge(ConfigModel baseline, ConfigModel edited, ConfigModel disk) =>
+        disk.WithFieldsFrom(edited, edited.ChangesFrom(baseline));
 
-        var cities = SameCities(edited.Cities, baseline.Cities) ? disk.Cities : edited.Cities;
+    internal ConfigFields ChangesFrom(ConfigModel other)
+    {
+        var fields = ConfigFields.None;
+        if (!SameCities(Cities, other.Cities)) fields |= ConfigFields.Cities;
+        if (DisplayMode != other.DisplayMode) fields |= ConfigFields.DisplayMode;
+        if (Layout != other.Layout) fields |= ConfigFields.Layout;
+        if (HourFormat != other.HourFormat) fields |= ConfigFields.HourFormat;
+        if (ShowDate != other.ShowDate) fields |= ConfigFields.ShowDate;
+        if (DateFormat != other.DateFormat) fields |= ConfigFields.DateFormat;
+        if (ShowSeconds != other.ShowSeconds) fields |= ConfigFields.ShowSeconds;
+        if (Size != other.Size) fields |= ConfigFields.Size;
+        if (Opacity != other.Opacity) fields |= ConfigFields.Opacity;
+        if (AlwaysOnTop != other.AlwaysOnTop) fields |= ConfigFields.AlwaysOnTop;
+        if (LockPosition != other.LockPosition) fields |= ConfigFields.LockPosition;
+        if (LaunchAtStartup != other.LaunchAtStartup) fields |= ConfigFields.LaunchAtStartup;
+        if (Theme != other.Theme) fields |= ConfigFields.Theme;
+        return fields;
+    }
+
+    internal ConfigModel WithFieldsFrom(ConfigModel source, ConfigFields fields)
+    {
+        var cities = fields.HasFlag(ConfigFields.Cities) ? source.Cities : Cities;
         return new ConfigModel
         {
             Cities = cities.Select(c => new CityModel { Label = c.Label, Tz = c.Tz }).ToList(),
-            DisplayMode = Pick(c => c.DisplayMode),
-            Layout = Pick(c => c.Layout),
-            HourFormat = Pick(c => c.HourFormat),
-            ShowDate = Pick(c => c.ShowDate),
-            DateFormat = Pick(c => c.DateFormat),
-            ShowSeconds = Pick(c => c.ShowSeconds),
-            Size = Pick(c => c.Size),
-            Opacity = Pick(c => c.Opacity),
-            AlwaysOnTop = Pick(c => c.AlwaysOnTop),
-            LockPosition = Pick(c => c.LockPosition),
-            LaunchAtStartup = Pick(c => c.LaunchAtStartup),
-            Theme = Pick(c => c.Theme),
+            DisplayMode = fields.HasFlag(ConfigFields.DisplayMode) ? source.DisplayMode : DisplayMode,
+            Layout = fields.HasFlag(ConfigFields.Layout) ? source.Layout : Layout,
+            HourFormat = fields.HasFlag(ConfigFields.HourFormat) ? source.HourFormat : HourFormat,
+            ShowDate = fields.HasFlag(ConfigFields.ShowDate) ? source.ShowDate : ShowDate,
+            DateFormat = fields.HasFlag(ConfigFields.DateFormat) ? source.DateFormat : DateFormat,
+            ShowSeconds = fields.HasFlag(ConfigFields.ShowSeconds) ? source.ShowSeconds : ShowSeconds,
+            Size = fields.HasFlag(ConfigFields.Size) ? source.Size : Size,
+            Opacity = fields.HasFlag(ConfigFields.Opacity) ? source.Opacity : Opacity,
+            AlwaysOnTop = fields.HasFlag(ConfigFields.AlwaysOnTop) ? source.AlwaysOnTop : AlwaysOnTop,
+            LockPosition = fields.HasFlag(ConfigFields.LockPosition) ? source.LockPosition : LockPosition,
+            LaunchAtStartup = fields.HasFlag(ConfigFields.LaunchAtStartup) ? source.LaunchAtStartup : LaunchAtStartup,
+            Theme = fields.HasFlag(ConfigFields.Theme) ? source.Theme : Theme,
         };
     }
 
@@ -451,23 +489,5 @@ public sealed class ConfigModel
     private static bool SameCities(List<CityModel> a, List<CityModel> b) =>
         a.Select(c => (c.Label, c.Tz)).SequenceEqual(b.Select(c => (c.Label, c.Tz)));
 
-    public ConfigModel Clone()
-    {
-        return new ConfigModel
-        {
-            Cities = Cities.Select(c => new CityModel { Label = c.Label, Tz = c.Tz }).ToList(),
-            DisplayMode = DisplayMode,
-            Layout = Layout,
-            HourFormat = HourFormat,
-            ShowDate = ShowDate,
-            DateFormat = DateFormat,
-            ShowSeconds = ShowSeconds,
-            Size = Size,
-            Opacity = Opacity,
-            AlwaysOnTop = AlwaysOnTop,
-            LockPosition = LockPosition,
-            LaunchAtStartup = LaunchAtStartup,
-            Theme = Theme,
-        };
-    }
+    public ConfigModel Clone() => WithFieldsFrom(this, ConfigFields.None);
 }

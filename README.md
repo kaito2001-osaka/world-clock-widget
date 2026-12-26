@@ -26,7 +26,7 @@ cities around the world, with DST handled by Windows' own time zones.
 - 🪶 **Tiny resident footprint** — the always-on process is C++/Win32/Direct2D (400 KB exe, no .NET)
 - 🎨 **Translucent and frameless** — drag to move, adjustable opacity
 - 🪟 **Sits behind other windows** by default, and stays out of the taskbar and Alt-Tab
-- ⚙️ **Windows 11-style settings app** with Fluent design and OK / Cancel / Apply
+- ⚙️ **Windows 11-style settings app** with Fluent design and Revert / OK / Cancel / Apply
 - 🚀 **Launch at Windows startup** (no admin rights required)
 - 🌐 **English and Japanese UI** — follows the Windows display language automatically
 
@@ -111,12 +111,18 @@ Settings are written to disk, and the gadget watches that file and reloads insta
 
 | Button | Behavior |
 |---|---|
+| **Revert** | Undo changes made in this window, save the opening settings, and apply them to the gadget. The window stays open. |
 | **OK** | Save, apply to the gadget, and close |
 | **Cancel** | Close without saving (already-applied changes stay applied) |
 | **Apply** | Save and apply, but keep the window open |
 
-This makes **Apply** double as a preview: nudge the opacity or size, hit Apply, look at the real
-gadget, and fine-tune.
+Use **Apply** to preview changes to opacity or size on the gadget. Until you close Settings,
+**Revert** undoes all your changes at once, even after several clicks on **Apply**. It also
+discards unsaved edits and restores the startup setting. Changes to “Always on top” and
+“Lock position” made from the gadget's right-click menu are preserved.
+
+**Revert** is available while changes applied in this window remain. It stays disabled
+if Settings could not read an existing `config.json` when it opened.
 
 ### What you can configure
 
@@ -368,7 +374,6 @@ Possible future additions:
 
 - [ ] Custom colors and themes (currently a single dark translucent theme) — [#106](https://github.com/kaito2001-osaka/world-clock-widget/issues/106)
 - [ ] Multiple gadget instances (currently one panel with many cities) — [#107](https://github.com/kaito2001-osaka/world-clock-widget/issues/107)
-- [ ] "Revert" in the settings app (restore the snapshot taken when it opened) — [#108](https://github.com/kaito2001-osaka/world-clock-widget/issues/108)
 
 ## License
 

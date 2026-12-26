@@ -64,6 +64,10 @@ public static class Strings
     public static string LaunchAtStartup => T("Windows 起動時に自動的に開始", "Start automatically with Windows");
 
     // ---- Buttons ----
+    public static string Revert => T("元に戻す", "Revert");
+    public static string RevertTip => T(
+        "この画面での変更をすべて取り消し、開いたときの設定を保存します。",
+        "Undo all changes made in this window and save the settings it opened with.");
     public static string Cancel => T("キャンセル", "Cancel");
     public static string Apply => T("適用", "Apply");
 
@@ -100,18 +104,18 @@ public static class Strings
         $"保存直前に config.json を読み直したところ、{reason}\n\n" +
         "ファイルを手で編集中の可能性があるため、保存を中止しました。config.json は変更していません。" +
         "この画面の変更もそのまま残っています。\n" +
-        "config.json を修正してから、もう一度［適用］を押してください。",
+        "config.json を修正してから、もう一度お試しください。",
         $"Reading config.json again just before saving failed: {reason}\n\n" +
         "It may be in the middle of a hand edit, so nothing was saved and config.json is unchanged. " +
         "Your changes in this window are kept.\n" +
-        "Fix config.json, then click Apply again.");
+        "Fix config.json, then try again.");
     public static string SaveTooLarge => T(
         "保存すると config.json が 1 MiB を超えて次回から読み込めなくなるため、保存を中止しました。" +
         "config.json は変更していません。この画面の変更もそのまま残っています。\n" +
-        "config.json の長すぎる値（theme など）を短くしてから、もう一度［適用］を押してください。",
+        "config.json の長すぎる値（theme など）を短くしてから、もう一度お試しください。",
         "Saving would make config.json larger than 1 MiB, too large to load next time, so nothing was saved " +
         "and config.json is unchanged. Your changes in this window are kept.\n" +
-        "Shorten the overly long values in config.json (such as theme), then click Apply again.");
+        "Shorten the overly long values in config.json (such as theme), then try again.");
     public static string NeedOneCity => T("少なくとも1つの都市が必要です。", "Add at least one city.");
     public static string SaveFailed(string error) => T(
         $"設定の保存に失敗しました:\n{error}",
