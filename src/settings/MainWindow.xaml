@@ -192,7 +192,7 @@
             </StackPanel>
         </ScrollViewer>
 
-        <!-- Buttons: OK / Cancel / Apply -->
+        <!-- Buttons: Revert / OK / Cancel / Apply -->
         <Border Grid.Row="2" Padding="20,12" Background="{DynamicResource ApplicationBackgroundBrush}">
             <Grid>
                 <Grid.ColumnDefinitions>
@@ -201,6 +201,9 @@
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
+                <ui:Button Grid.Column="0" x:Name="RevertButton" Content="{x:Static local:Strings.Revert}"
+                           HorizontalAlignment="Left" MinWidth="96" IsEnabled="False" Click="OnRevert"
+                           ToolTip="{x:Static local:Strings.RevertTip}" />
                 <ui:Button Grid.Column="1" Content="OK" Appearance="Primary"
                            MinWidth="96" Click="OnOk" />
                 <ui:Button Grid.Column="2" Content="{x:Static local:Strings.Cancel}" MinWidth="96"

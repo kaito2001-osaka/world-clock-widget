@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../src/settings/ConfigModel.cs" Link="ConfigModel.cs" />
+    <Compile Include="../../src/settings/SettingsSession.cs" Link="SettingsSession.cs" />
     <Compile Include="../../src/settings/TimeZoneIds.cs" Link="TimeZoneIds.cs" />
     <Compile Include="../../src/settings/WindowsZoneMap.g.cs" Link="WindowsZoneMap.g.cs" />
     <None Include="../fixtures/config-parsing.json" Link="config-parsing.json" CopyToOutputDirectory="PreserveNewest" />

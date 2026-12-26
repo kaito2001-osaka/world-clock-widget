@@ -17,10 +17,7 @@ public partial class MainWindow : FluentWindow
     // read; once a save succeeds the window shows the file's contents (#102).
     private bool _openedUnusable;
 
-    // What the window showed right after the last load or save. A save merges
-    // against it so fields the user left alone take config.json's current
-    // value instead of reverting the gadget's menu toggles (#24).
-    private ConfigModel _baseline = ConfigModel.Default();
+    private readonly SettingsSession _session;
 
     public MainWindow()
     {
@@ -47,11 +44,19 @@ public partial class MainWindow : FluentWindow
             System.Windows.Controls.Primitives.TextBoxBase.TextChangedEvent,
             new System.Windows.Controls.TextChangedEventHandler((_, _) => CityError.IsOpen = false));
 
-        var loaded = ConfigModel.Load(out var status);
+        var configPath = ConfigModel.ConfigPath;
+        var loaded = ConfigModel.LoadFile(configPath, out var status);
         LoadFromConfig(loaded);
         // Read back from the controls, so normalisation they apply (clamped
         // opacity, default date format) does not count as a user edit.
-        _baseline = BuildConfig();
+        _session = new SettingsSession(BuildConfig(), status);
+        Activated += (_, _) =>
+        {
+            if (!_session.CanRevert) return;
+            var disk = ConfigModel.LoadFile(configPath, out var diskStatus);
+            if (diskStatus == ConfigLoadStatus.Ok) _session.ObserveDisk(disk);
+            RevertButton.IsEnabled = _session.CanRevert;
+        };
         _cities.CollectionChanged += (_, _) => UpdateAnalogWarning();
 
         if (status is ConfigLoadStatus.Unreadable or ConfigLoadStatus.TooLarge or ConfigLoadStatus.Invalid)
@@ -141,9 +146,10 @@ public partial class MainWindow : FluentWindow
     }
 
     // Writing config == applying to the gadget == persisting (single action).
-    private bool ApplyConfig()
+    private bool ApplyConfig(bool revert = false)
     {
-        if (_cities.Count == 0)
+        if (revert && !_session.CanRevert) return false;
+        if (!revert && _cities.Count == 0)
         {
             System.Windows.MessageBox.Show(this,
                 Strings.NeedOneCity, Strings.WindowTitle,
@@ -152,29 +158,32 @@ public partial class MainWindow : FluentWindow
         }
         try
         {
-            var cfg = BuildConfig();
-            // The gadget may have written since we loaded. When the file reads
-            // cleanly, keep its value for every field not changed here.
             var disk = ConfigModel.Load(out var diskStatus);
-            switch (ConfigModel.DecideSave(_openedUnusable, diskStatus))
+            var action = ConfigModel.DecideSave(_openedUnusable, diskStatus);
+            if (action == SaveAction.Abort)
             {
-                case SaveAction.Merge:
-                    cfg = ConfigModel.Merge(_baseline, cfg, disk);
-                    break;
-                case SaveAction.Abort:
-                    // Keep both the file and the edits here, so the user can
-                    // fix the file and Apply again.
-                    System.Windows.MessageBox.Show(this,
-                        Strings.SaveStopped(diskStatus switch
-                        {
-                            ConfigLoadStatus.Invalid => Strings.ConfigInvalid,
-                            ConfigLoadStatus.TooLarge => Strings.ConfigTooLarge,
-                            _ => Strings.ConfigUnreadableNow,
-                        }),
-                        Strings.WindowTitle,
-                        System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Warning);
-                    return false;
+                // Keep both the file and the edits here so the user can retry.
+                System.Windows.MessageBox.Show(this,
+                    Strings.SaveStopped(diskStatus switch
+                    {
+                        ConfigLoadStatus.Invalid => Strings.ConfigInvalid,
+                        ConfigLoadStatus.TooLarge => Strings.ConfigTooLarge,
+                        _ => Strings.ConfigUnreadableNow,
+                    }),
+                    Strings.WindowTitle,
+                    System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Warning);
+                return false;
             }
+            var current = action == SaveAction.Merge ? disk : null;
+            var edited = revert ? null : BuildConfig();
+            var cfg = edited == null ? _session.Revert(current) : _session.Apply(edited, current);
+            if (cfg == null)
+            {
+                // The last applied change was already undone outside Settings.
+                RevertButton.IsEnabled = false;
+                return false;
+            }
+
             // Checked before the backup: a refused save must leave the backup
             // and _backupBeforeSave as they were, so the next Apply still keeps
             // a copy of the file it replaces. Save checks again and writes
@@ -203,7 +212,14 @@ public partial class MainWindow : FluentWindow
             // Show what was actually written (merged values included), so
             // further edits after Apply start from the file's state.
             LoadFromConfig(cfg);
-            _baseline = BuildConfig();
+            _session.Saved(BuildConfig(), edited);
+            RevertButton.IsEnabled = _session.CanRevert;
+            if (revert)
+            {
+                CityPicker.SelectedItem = null;
+                CityPicker.Text = "";
+                CityError.IsOpen = false;
+            }
             // Apply autostart immediately so it works even if the gadget isn't running.
             Startup.Apply(cfg.LaunchAtStartup);
             return true;
@@ -324,7 +340,9 @@ public partial class MainWindow : FluentWindow
         AnalogWarning.IsOpen = ModeAnalog.IsChecked == true && _cities.Count > 3;
     }
 
-    // ---- OK / Cancel / Apply ----
+    // ---- Revert / OK / Cancel / Apply ----
+    private void OnRevert(object sender, RoutedEventArgs e) => ApplyConfig(revert: true);
+
     private void OnOk(object sender, RoutedEventArgs e)
     {
         if (ApplyConfig()) Close();
